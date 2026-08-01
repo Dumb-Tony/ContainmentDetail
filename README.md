@@ -7,7 +7,19 @@ bar to zero.
 
 ## Status
 
-Pre-production. No code yet. The design bible is the only artifact.
+Milestone 0. The replication spike is written but **has never been run** — Node
+is not installed on the development machine, so nothing has been type-checked or
+executed. [`docs/MILESTONE_0.md`](docs/MILESTONE_0.md) records exactly what is
+proven and what is merely written, and how to start it.
+
+```
+GAME_BIBLE/   the design bible
+content/      attribution records and content schemas
+docs/         milestone status, engine spike rubric
+src/shared/   protocol, types, config, movement — imported by both sides
+src/server/   authoritative simulation and transport
+src/client/   transport, 2D debug renderer, prediction
+```
 
 ## Design source of truth
 

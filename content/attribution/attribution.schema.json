@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://containment-detail.invalid/schema/attribution.schema.json",
+  "title": "SCP Attribution Record",
+  "description": "Required provenance for one adapted SCP article. Mandated by GDD section 25.3; a complete record is a precondition for content lock per section 25.8.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "designation",
+    "articleTitle",
+    "articleUrl",
+    "authors",
+    "wikiBranch",
+    "revision",
+    "adapted",
+    "changes",
+    "license",
+    "assets",
+    "contentOwner",
+    "legalReview",
+    "creditLocations"
+  ],
+  "properties": {
+    "$comment": {
+      "type": "string",
+      "description": "Free-text note. Allowed because additionalProperties is false and records legitimately need caveats — e.g. why a permanent link is missing, or how a disputed authorship was resolved."
+    },
+    "designation": {
+      "type": "string",
+      "description": "SCP designation, e.g. SCP-XXXX.",
+      "pattern": "^SCP-[0-9A-Za-z-]+$"
+    },
+    "articleTitle": {
+      "type": "string",
+      "minLength": 1
+    },
+    "articleUrl": {
+      "type": "string",
+      "format": "uri",
+      "description": "Canonical article URL on the wiki branch named below."
+    },
+    "authors": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Every credited author. Attribution source records how authorship was established, since wiki bylines are not always the full story.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "attributionSource"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "attributionSource": {
+            "type": "string",
+            "description": "Where authorship was verified, e.g. page history, attribution metadata page, author post."
+          }
+        }
+      }
+    },
+    "wikiBranch": {
+      "type": "string",
+      "description": "Which language/branch the article was taken from.",
+      "examples": ["English", "INT", "RU", "KO"]
+    },
+    "revision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accessDate"],
+      "description": "Snapshot of what was actually adapted. Articles change; section 15.3 requires this.",
+      "properties": {
+        "permanentLink": {
+          "type": "string",
+          "format": "uri",
+          "description": "Permanent/revision link if the wiki provides one."
+        },
+        "revisionId": { "type": "string" },
+        "accessDate": {
+          "type": "string",
+          "format": "date",
+          "description": "ISO 8601. Always required, even when a permanent link exists."
+        },
+        "archivedCopyPath": {
+          "type": "string",
+          "description": "Repo-relative path to the internally archived source text (section 25.8)."
+        }
+      }
+    },
+    "adapted": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Which concepts, text, characters, or procedures were taken. Be specific; 'the whole article' is not a useful record.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "detail"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["concept", "text", "character", "procedure", "name", "other"]
+          },
+          "detail": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "changes": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Changes made for the game. Section 15.3 requires additions made for interactivity to be clearly identified, and section 25.4 requires meaningful changes to be indicated in the notice.",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "license": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "url", "noticeText"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "default": "CC BY-SA 3.0"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "default": "https://creativecommons.org/licenses/by-sa/3.0/"
+        },
+        "noticeText": {
+          "type": "string",
+          "description": "The exact notice to surface in-game and in distribution materials."
+        }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "description": "Every associated asset with its own independent provenance. Section 25.5: text-license compliance does not clear attached media. Empty array is valid and means no asset yet carries article-derived material.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "origin", "license", "provenanceVerified"],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Repo-relative path to the asset."
+          },
+          "origin": {
+            "type": "string",
+            "enum": ["original", "third-party", "derived"],
+            "description": "'original' means created for this project. Default policy per 25.5 is original."
+          },
+          "license": { "type": "string" },
+          "sourceUrl": { "type": "string", "format": "uri" },
+          "author": { "type": "string" },
+          "modifications": { "type": "string" },
+          "provenanceVerified": {
+            "type": "boolean",
+            "description": "False blocks content lock. Assets of unknown provenance are rejected outright."
+          }
+        }
+      }
+    },
+    "specialRestrictions": {
+      "type": "array",
+      "description": "Article-specific restrictions that need resolving before lock. SCP-173's former image is the known case (section 25.6).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["restriction", "resolved"],
+        "properties": {
+          "restriction": { "type": "string" },
+          "resolved": { "type": "boolean" },
+          "resolution": { "type": "string" }
+        }
+      }
+    },
+    "contentOwner": {
+      "type": "string",
+      "description": "Internal owner accountable for this record."
+    },
+    "legalReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["not-started", "in-review", "cleared", "blocked"]
+        },
+        "reviewer": { "type": "string" },
+        "date": { "type": "string", "format": "date" },
+        "notes": { "type": "string" }
+      }
+    },
+    "creditLocations": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Where this credit appears. Section 25.4 requires attribution reachable from the main menu, not only end credits.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "main-menu-attribution",
+          "in-game-archive-entry",
+          "end-credits",
+          "store-page",
+          "web-attribution-index"
+        ]
+      }
+    }
+  }
+}

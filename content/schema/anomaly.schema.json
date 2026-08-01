@@ -1,0 +1,391 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://containment-detail.invalid/schema/anomaly.schema.json",
+  "title": "Anomaly Definition",
+  "description": "Data-driven anomaly definition. Structure follows GDD 20.6; field meanings follow the design sheet in GDD 8.1. Complex behaviour lives in tested modules referenced by behaviourModule, never as executable content in data (GDD 20.6).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "contentRevision",
+    "licensingRecordId",
+    "incidentPremise",
+    "perception",
+    "states",
+    "triggers",
+    "capabilities",
+    "constraints",
+    "evidenceRules",
+    "containment",
+    "difficultyProfiles"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$",
+      "description": "Stable internal id. Not the SCP designation — designation lives in the attribution record, so graybox anomalies with no source can exist."
+    },
+    "contentRevision": {
+      "type": "string",
+      "description": "Revision of this definition, bumped on any rule change. Missions record it so a debrief can be read against the rules that were live."
+    },
+    "licensingRecordId": {
+      "type": ["string", "null"],
+      "description": "Filename stem in content/attribution/records/, or null for original/graybox content with no SCP source. Null is a deliberate assertion that nothing here is SCP-derived, not an absence of paperwork."
+    },
+    "incidentPremise": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why this anomaly is here and why custody has failed (GDD 8.1)."
+    },
+    "perception": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channels"],
+      "description": "How players can perceive or record it (GDD 8.1). Accessibility constraint from 19.2: no required rule may depend solely on fine colour discrimination, stereo hearing, or microphone use.",
+      "properties": {
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "enum": [
+              "direct-sight",
+              "peripheral-only",
+              "thermal",
+              "electromagnetic",
+              "audio",
+              "recording-only",
+              "instrument-only",
+              "physical-trace",
+              "none"
+            ]
+          }
+        },
+        "recordingInterference": {
+          "type": "string",
+          "description": "Consistent rule for how it affects cameras/recorders, if at all (GDD 7.1 instrumental evidence)."
+        },
+        "accessibilityAlternatives": {
+          "type": "array",
+          "description": "Required when a channel is sensory-restrictive. Alternatives preserve the challenge of interpretation rather than revealing the answer (GDD 19.2).",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "states": {
+      "type": "array",
+      "minItems": 2,
+      "description": "State model (GDD 8.1). Containment is a state, not a cutscene (GDD 8.4).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "description"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "kind": {
+            "type": "string",
+            "enum": ["latent", "active", "hunting", "vulnerable", "contained", "special"]
+          },
+          "description": { "type": "string", "minLength": 1 },
+          "presentation": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "State changes need consistent posture, material, sound, or environmental tells (GDD 16.3).",
+            "properties": {
+              "visualTell": { "type": "string" },
+              "audioCue": { "type": "string" },
+              "environmentalTell": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "triggers": {
+      "type": "array",
+      "description": "Inputs that cause state transitions (GDD 8.1). The director chooses timing and opportunity; it cannot invent untelegraphed powers (GDD 5.5).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "from", "to", "condition"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "from": {
+            "description": "Source state id, or '*' for any state.",
+            "type": "string"
+          },
+          "to": { "type": "string" },
+          "condition": {
+            "type": "string",
+            "description": "Machine-evaluated condition expression resolved by the containment evaluator."
+          },
+          "telegraph": {
+            "type": "string",
+            "description": "The observable warning that precedes this transition. Required for transitions that can kill; 'surprise may conceal a rule; it must not replace one' (GDD 3, Pillar 1)."
+          },
+          "pressureDelta": {
+            "type": "number",
+            "description": "Effect on Incident Pressure (GDD 5.4)."
+          },
+          "latencyToleranceMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Server-evaluated window. Must be wide enough that network delay never decides an exact-frame failure (GDD 8.2)."
+          }
+        }
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "description": "Actions available in each state (GDD 8.1).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "availableInStates", "effect"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "availableInStates": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string" }
+          },
+          "effect": { "type": "string" },
+          "rangeMetres": { "type": "number", "minimum": 0 },
+          "cooldownMs": { "type": "integer", "minimum": 0 },
+          "counterableBy": {
+            "type": "array",
+            "description": "Constraint ids that block or blunt this capability. A capability with no counter needs justification at review.",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "constraints": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Conditions that block, weaken, redirect, or reveal it (GDD 8.1). At least one is required — an anomaly with no constraints has no procedure.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "effect", "description"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "effect": {
+            "type": "string",
+            "enum": ["blocks", "weakens", "redirects", "reveals", "suppresses"]
+          },
+          "description": { "type": "string", "minLength": 1 },
+          "requiredEquipment": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "evidenceRules": {
+      "type": "array",
+      "minItems": 2,
+      "description": "Discoverable observations and their reliability (GDD 8.1). Definition of Done requires at least two evidence paths per required rule (GDD 27.2), so a bare minimum of two entries is enforced here.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "dimension", "rawObservation", "reliability"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "type": {
+            "type": "string",
+            "enum": [
+              "environmental",
+              "biological",
+              "behavioral",
+              "testimonial",
+              "instrumental",
+              "documentary"
+            ],
+            "description": "GDD 7.1."
+          },
+          "dimension": {
+            "type": "string",
+            "enum": [
+              "presence",
+              "form",
+              "trigger",
+              "capability",
+              "constraint",
+              "anchor",
+              "custody-requirement"
+            ],
+            "description": "Which belief this observation updates (GDD 5.3)."
+          },
+          "rawObservation": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The raw fact as logged, before interpretation. GDD 7.2: 'motion sensor activated while the camera view was obstructed' is stronger than 'evidence: moves while unseen'."
+          },
+          "reliability": {
+            "type": "string",
+            "enum": ["confirmed", "probable", "disputed", "unreliable"]
+          },
+          "revealsRule": {
+            "type": "string",
+            "description": "Trigger or constraint id this observation points at, if any."
+          },
+          "requiredEquipment": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "isFalseLead": {
+            "type": "boolean",
+            "default": false,
+            "description": "Plausible contradiction grounded in the incident (GDD 8.1). False leads must be traceable to a cause — unreliable witness, corrupted instrument, mimicry — never arbitrary lies (GDD 6.1)."
+          }
+        }
+      }
+    },
+    "containment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["goal", "procedures", "integrityConditions"],
+      "properties": {
+        "goal": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The exact custody state the squad must create (GDD 8.1)."
+        },
+        "procedures": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Minimum, safe, and research-grade variants (GDD 8.1).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "grade", "verbs", "concurrentRoles"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+              "grade": {
+                "type": "string",
+                "enum": ["minimum", "safe", "research-grade"]
+              },
+              "verbs": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 6,
+                "description": "Containment grammar (GDD 8.3). A good procedure combines three to six verbs — the bounds are enforced rather than advisory.",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "detect",
+                    "observe",
+                    "isolate",
+                    "lure",
+                    "suppress",
+                    "stabilize",
+                    "restrain",
+                    "enclose",
+                    "sequence",
+                    "transfer",
+                    "verify"
+                  ]
+                }
+              },
+              "concurrentRoles": {
+                "type": "integer",
+                "minimum": 2,
+                "description": "Simultaneous responsibilities in a normal squad. GDD 8.3 requires at least two."
+              },
+              "requiredEquipment": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "abortConditions": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string" }
+              }
+            }
+          }
+        },
+        "integrityConditions": {
+          "type": "array",
+          "minItems": 1,
+          "description": "What custody depends on, and how failure is signalled diegetically (GDD 8.4). Generic progress bars are reserved for information a field operator could actually measure.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "measure", "failureSignal"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+              "measure": {
+                "type": "string",
+                "enum": [
+                  "observation-coverage",
+                  "barrier-continuity",
+                  "sedation-level",
+                  "power",
+                  "temperature",
+                  "anchor-distance",
+                  "instance-count",
+                  "custom"
+                ]
+              },
+              "failureSignal": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Diegetic indication: seal strain, telemetry drift, camera blind spot, altered radio traffic, movement inside the unit."
+              },
+              "recoveryWindowMs": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "How long players have to correct a procedure fault before it becomes a containment break (GDD 8.5)."
+              }
+            }
+          }
+        }
+      }
+    },
+    "difficultyProfiles": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Solo and squad adaptations plus difficulty modifiers (GDD 8.1). Modifiers must preserve the rules (GDD 27.2) — they change operational complexity, not health and damage (GDD 6.3).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["preset", "squadSize"],
+        "properties": {
+          "preset": {
+            "type": "string",
+            "enum": ["orientation", "field", "severe", "keter-protocol"]
+          },
+          "squadSize": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["min", "max"],
+            "properties": {
+              "min": { "type": "integer", "minimum": 1, "maximum": 5 },
+              "max": { "type": "integer", "minimum": 1, "maximum": 5 }
+            }
+          },
+          "timingScale": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Multiplier on recovery and procedure windows. Solo adaptation widens timing rather than adding combat companions (GDD 11.6)."
+          },
+          "evidenceAvailability": {
+            "type": "string",
+            "enum": ["generous", "standard", "sparse"]
+          },
+          "automationAllowed": {
+            "type": "array",
+            "description": "Remote switches and automated observation units that stand in for absent teammates (GDD 11.6).",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "behaviourModule": {
+      "type": ["string", "null"],
+      "description": "Identifier of a tested code module implementing behaviour this schema cannot express. Resolved against a compiled-in registry. Never a path, never downloadable content (GDD 20.6).",
+      "default": null
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "$comment": "Copy to records/scp-xxxx.json and replace every FILL: placeholder. Validates against attribution.schema.json. Placeholders are deliberately not real article data — an unfilled record must never be mistaken for a completed one.",
+  "designation": "SCP-XXXX",
+  "articleTitle": "FILL: exact article title as it appears on the wiki",
+  "articleUrl": "https://scp-wiki.wikidot.com/FILL",
+  "authors": [
+    {
+      "name": "FILL: author name",
+      "attributionSource": "FILL: how authorship was verified — page history, attribution metadata page, author post"
+    }
+  ],
+  "wikiBranch": "English",
+  "revision": {
+    "permanentLink": "https://scp-wiki.wikidot.com/FILL",
+    "revisionId": "FILL: revision id if available",
+    "accessDate": "2026-01-01",
+    "archivedCopyPath": "content/attribution/sources/scp-xxxx.txt"
+  },
+  "adapted": [
+    {
+      "kind": "concept",
+      "detail": "FILL: what specifically was taken. 'The whole article' is not a useful record."
+    }
+  ],
+  "changes": [
+    "FILL: each change made for the game. Section 15.3 requires interactivity additions to be clearly identified."
+  ],
+  "license": {
+    "name": "CC BY-SA 3.0",
+    "url": "https://creativecommons.org/licenses/by-sa/3.0/",
+    "noticeText": "FILL: exact notice text to surface in-game and in distribution materials. Must credit the SCP Wiki and the named authors, link the article and the licence, indicate changes, and not imply endorsement."
+  },
+  "assets": [],
+  "specialRestrictions": [],
+  "contentOwner": "FILL: internal owner accountable for this record",
+  "legalReview": {
+    "status": "not-started",
+    "reviewer": "",
+    "date": "2026-01-01",
+    "notes": ""
+  },
+  "creditLocations": [
+    "main-menu-attribution",
+    "in-game-archive-entry"
+  ]
+}
