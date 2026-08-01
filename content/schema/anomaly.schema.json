@@ -228,7 +228,7 @@
           },
           "revealsRule": {
             "type": "string",
-            "description": "Trigger or constraint id this observation points at, if any."
+            "description": "Id of the trigger, constraint, or capability this observation points at. Empty for a false lead, which by definition points at nothing real. The dimension enum includes 'capability', so evidence about what an anomaly can do is a first-class case, not a special one."
           },
           "requiredEquipment": {
             "type": "array",

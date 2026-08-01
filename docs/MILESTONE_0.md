@@ -21,9 +21,34 @@ What *was* verified, mechanically:
 - All JSON parses (`ConvertFrom-Json` on every `.json` file).
 - `TEMPLATE.json` carries all 13 required fields of `attribution.schema.json`
   and no fields outside it.
+- `content/anomalies/graybox-draught.json` validates against
+  `anomaly.schema.json`: required fields, enum members, `minItems`, the 3–6
+  verb bound, `concurrentRoles >= 2`, and cross-references — every trigger
+  resolves to a real state, every counter to a real constraint, and every
+  `revealsRule` to a real trigger, constraint, or capability.
 - No source file contains stray control bytes.
 
-That is a low bar and it is the honest one.
+That is a low bar and it is the honest one. It says nothing about whether the
+TypeScript compiles.
+
+## First content: a graybox anomaly
+
+`content/anomalies/graybox-draught.json` is an original anomaly, not an SCP —
+`licensingRecordId` is `null`. That is deliberate. GDD Milestones 1 and 2 need
+no SCP-derived content at all: a graybox anomaly with invented rules proves the
+discovery-to-procedure loop just as well, so the whole prototype can be built
+and tested while the licensing questions in GDD 25.7 are still open with
+counsel.
+
+It also exists to put the schema under load. Writing it is what exposed that
+the schema's `revealsRule` description was narrower than its own `dimension`
+enum allowed.
+
+The design: a cold mass that hunts heat, is always visible on thermal, and
+cannot cross a sustained heat gradient. The squad fences it rather than fights
+it. Two of its seven evidence entries are false leads grounded in the incident
+— a chiller that ran for eleven days, a draught in the wrong direction — rather
+than arbitrary lies, per GDD 6.1.
 
 ## Getting it running
 
