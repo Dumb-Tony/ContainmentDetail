@@ -39,6 +39,12 @@ Type-check before anything else — this is where the unrun code will complain:
 cd C:/Dev/ClaudeGaming/containment-detail && npm run typecheck
 ```
 
+Then the simulation tests, which need no browser and no server:
+
+```bash
+cd C:/Dev/ClaudeGaming/containment-detail && npm test
+```
+
 Then two terminals:
 
 ```bash
@@ -106,9 +112,13 @@ repeating input would send that player sliding across the map unattended.
 - **No persistence, no profiles, no reconnect-to-same-character.** A reconnect
   is a new player at the origin.
 - **No voice, no matchmaking, no Steam.** GDD 20.1 excludes all of it.
-- **No tests.** GDD 21.4 wants deterministic simulation tests, and `World` was
-  built as a pure class specifically so they are possible — no sockets, no
-  timers, no JSON. Writing them needs a test runner, which needs Node.
+- **Tests are written but unrun.** `src/server/world.test.ts` covers the
+  deterministic simulation cases GDD 21.4 asks for — speed, diagonal
+  normalisation, arena clamping, input consumption, replay rejection, queue
+  capping, grab range, carry follow, release, carrier disconnect, and the
+  rename regression. Uses the Node built-in runner, so no dependency. The
+  `node --import tsx --test` invocation is the one part most likely to need
+  adjusting on first contact.
 
 ## Next
 

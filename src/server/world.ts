@@ -150,7 +150,8 @@ export class World {
 
     // Out-of-order or replayed input is discarded. Without this a client could
     // resend an old seq and drag its own acknowledgement backwards.
-    const lastSeq = queue.length > 0 ? queue[queue.length - 1]!.seq : this.ackSeq.get(id) ?? 0;
+    const newest = queue.at(-1);
+    const lastSeq = newest ? newest.seq : (this.ackSeq.get(id) ?? 0);
     if (command.seq <= lastSeq) return;
 
     queue.push(command);

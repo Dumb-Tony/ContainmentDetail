@@ -8,8 +8,10 @@
 
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import { WebSocketServer } from "ws";
-import type { RawData, WebSocket } from "ws";
+// WebSocket is imported as a value, not just a type, so the readyState check
+// below can use the static WebSocket.OPEN rather than an instance property.
+import { WebSocket, WebSocketServer } from "ws";
+import type { RawData } from "ws";
 
 import {
   CLIENT_TIMEOUT_MS,
@@ -53,7 +55,7 @@ const server = new WebSocketServer({
 });
 
 function send(connection: Connection, message: ServerMessage): void {
-  if (connection.socket.readyState !== connection.socket.OPEN) return;
+  if (connection.socket.readyState !== WebSocket.OPEN) return;
   connection.socket.send(encodeServerMessage(message));
 }
 
