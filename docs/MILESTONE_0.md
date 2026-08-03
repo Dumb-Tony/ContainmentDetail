@@ -5,31 +5,38 @@ GDD Milestone 0 has four exit criteria. This records where each stands.
 | Exit criterion | Status |
 |---|---|
 | Written legal questions and counsel guidance captured | **Not started** — needs a lawyer, not code |
-| One client can connect to a server and manipulate a replicated object | **Written, never run** |
+| One client can connect to a server and manipulate a replicated object | **Met** — verified over a real socket |
 | Engine decision recorded with benchmark evidence | **Not started** — see [ENGINE_SPIKE.md](ENGINE_SPIKE.md) |
 | No prototype content enters production without a source record | **Done** — see [`content/attribution/`](../content/attribution/) |
 
-## Read this first
+## What is actually verified
 
-**None of the TypeScript in this repo has ever been executed, or even
-type-checked.** Node is not installed on the development machine, so there was
-no `npm install`, no `tsc`, no browser run. Everything below describes intent.
-Expect the first run to surface compile errors.
+Node 24.18.1 / npm 11.16.0. All of the following was run, not reasoned about:
 
-What *was* verified, mechanically:
+- `npm run typecheck` — **0 errors** across 11 project files, under `strict`
+  plus `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and
+  `verbatimModuleSyntax`.
+- `npm test` — **14/14** deterministic `World` tests pass.
+- `npm run smoke` — **12/12** wire-protocol checks pass against a live server,
+  three consecutive runs. Connect, join, move, refuse an out-of-range grab,
+  grab in range, carry, release, and drop the connection on malformed input.
+- The server boots and listens on 8787; the Vite client loads, connects, and
+  reports `joined as <id>`.
 
-- All JSON parses (`ConvertFrom-Json` on every `.json` file).
-- `TEMPLATE.json` carries all 13 required fields of `attribution.schema.json`
-  and no fields outside it.
+Static checks, from before Node existed:
+
+- All JSON parses; `TEMPLATE.json` carries all 13 required fields of
+  `attribution.schema.json` and nothing outside it.
 - `content/anomalies/graybox-draught.json` validates against
   `anomaly.schema.json`: required fields, enum members, `minItems`, the 3–6
   verb bound, `concurrentRoles >= 2`, and cross-references — every trigger
   resolves to a real state, every counter to a real constraint, and every
   `revealsRule` to a real trigger, constraint, or capability.
-- No source file contains stray control bytes.
 
-That is a low bar and it is the honest one. It says nothing about whether the
-TypeScript compiles.
+**Still unverified:** two browsers actually seeing each other. The client
+connects and joins, but the render loop is driven by `requestAnimationFrame`,
+which browsers pause when the page is not compositing. Confirming replication
+visually needs a real, visible window — open two tabs yourself.
 
 ## First content: a graybox anomaly
 
@@ -52,22 +59,22 @@ than arbitrary lies, per GDD 6.1.
 
 ## Getting it running
 
-Node 20+ is required and absent. Install it, then:
-
 ```bash
 cd C:/Dev/ClaudeGaming/containment-detail && npm install
 ```
 
-Type-check before anything else — this is where the unrun code will complain:
+`npm install` will warn that esbuild's postinstall scripts are blocked — recent
+npm gates them. `tsx` and `vite` are both esbuild-based and will fail without
+it:
 
 ```bash
-cd C:/Dev/ClaudeGaming/containment-detail && npm run typecheck
+cd C:/Dev/ClaudeGaming/containment-detail && npm approve-scripts esbuild && npm rebuild esbuild
 ```
 
-Then the simulation tests, which need no browser and no server:
+Typecheck and tests, neither of which needs a browser or a server:
 
 ```bash
-cd C:/Dev/ClaudeGaming/containment-detail && npm test
+cd C:/Dev/ClaudeGaming/containment-detail && npm run typecheck && npm test
 ```
 
 Then two terminals:
@@ -81,6 +88,18 @@ cd C:/Dev/ClaudeGaming/containment-detail && npm run dev:client
 ```
 
 Open <http://localhost:5173>, then open a second tab. Two operatives, one world.
+
+With the server up, the wire protocol can be checked without a browser at all:
+
+```bash
+cd C:/Dev/ClaudeGaming/containment-detail && npm run smoke
+```
+
+`scripts/smoke.mjs` reads crate positions out of the live snapshot rather than
+assuming the seeded layout, and always walks a leg that cannot be a no-op. Both
+matter: the server is long-lived, so an earlier run can leave a crate anywhere,
+and a "walk to the origin" step passes vacuously when the player already spawned
+there.
 
 ## What it should do
 
@@ -137,19 +156,18 @@ repeating input would send that player sliding across the map unattended.
 - **No persistence, no profiles, no reconnect-to-same-character.** A reconnect
   is a new player at the origin.
 - **No voice, no matchmaking, no Steam.** GDD 20.1 excludes all of it.
-- **Tests are written but unrun.** `src/server/world.test.ts` covers the
-  deterministic simulation cases GDD 21.4 asks for — speed, diagonal
-  normalisation, arena clamping, input consumption, replay rejection, queue
-  capping, grab range, carry follow, release, carrier disconnect, and the
-  rename regression. Uses the Node built-in runner, so no dependency. The
-  `node --import tsx --test` invocation is the one part most likely to need
-  adjusting on first contact.
+- **No client-side tests.** `src/server/world.test.ts` covers the deterministic
+  simulation cases GDD 21.4 asks for, and `scripts/smoke.mjs` covers the wire
+  protocol, but prediction and reconciliation in `src/client/main.ts` are
+  untested. They are also the least obviously correct code here.
+- **No latency testing.** GDD 21.4 wants network tests with delay, loss,
+  reconnect and out-of-order events. Everything so far has run over loopback,
+  where prediction barely has to do anything.
 
 ## Next
 
-1. Install Node, `npm install`, `npm run typecheck`, fix what falls out.
-2. Confirm the two-tab behaviour above actually happens.
-3. Write deterministic `World` tests — the first thing worth doing once a
-   runner exists, and the reason `World` has no I/O in it.
-4. Run the engine spike ([ENGINE_SPIKE.md](ENGINE_SPIKE.md)).
-5. Milestone 1 proper: inventory, doors, power, and a graybox map.
+1. Confirm the two-tab behaviour visually — the one thing still unverified.
+2. Test prediction and reconciliation under simulated latency and loss. Loopback
+   proves nothing about the code that exists to survive a bad network.
+3. Run the engine spike ([ENGINE_SPIKE.md](ENGINE_SPIKE.md)).
+4. Milestone 1 proper: inventory, doors, power, and a graybox map.

@@ -7,10 +7,10 @@ bar to zero.
 
 ## Status
 
-Milestone 0. The replication spike is written but **has never been run** — Node
-is not installed on the development machine, so nothing has been type-checked or
-executed. [`docs/MILESTONE_0.md`](docs/MILESTONE_0.md) records exactly what is
-proven and what is merely written, and how to start it.
+Milestone 0. The replication spike runs: typecheck clean, 14/14 simulation
+tests, 12/12 wire-protocol checks against a live server.
+[`docs/MILESTONE_0.md`](docs/MILESTONE_0.md) records exactly what is verified,
+what is not, and how to start it.
 
 ```
 GAME_BIBLE/   the design bible
