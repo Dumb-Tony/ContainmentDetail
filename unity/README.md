@@ -41,6 +41,48 @@ exits before results are written.
 
 In the editor: **Window > General > Test Runner > EditMode**.
 
+## Headless screenshots
+
+`Editor/Screenshot/` renders the simulated world to a PNG from batchmode, with
+no editor window. It exists because an agent working headlessly cannot
+otherwise tell whether a scene looks right, and it doubles as the mechanism for
+catching visual regressions in CI.
+
+The geometry is **not** decorative. `GrayboxSceneBuilder` places crates and
+players from a live `WorldState` snapshot, so the image is a view of what `Core`
+computed. If the simulation is wrong, the picture is wrong in the same way.
+
+```bash
+"/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -batchmode -projectPath . -executeMethod ContainmentDetail.EditorTools.HeadlessScreenshot.Capture -cdOut shot.png -cdTicks 26 -cdGrab -logFile shot.log
+```
+
+| Flag | Meaning |
+|---|---|
+| `-cdOut` | output PNG path |
+| `-cdWidth` / `-cdHeight` | resolution, default 1280x720 |
+| `-cdTicks` | simulation ticks to run before rendering; 26 walks onto crate-1 |
+| `-cdGrab` | attempt a grab after walking |
+
+### Three things that will waste your time
+
+**Do not pass `-nographics`.** Rendering needs a graphics device. With it you
+get a black frame and no error.
+
+**Do not pass `-quit`.** It races `-executeMethod`; the editor exits before the
+file is written. `Capture` calls `EditorApplication.Exit` itself.
+
+**One Unity at a time.** A stale batchmode instance keeps the project lock, and
+the next run dies almost immediately with return code 1 and a ~1KB log that
+says nothing useful — the real reason never appears. Check first:
+
+```bash
+powershell "Get-Process | Where-Object { $_.ProcessName -match '^Unity' -and $_.ProcessName -ne 'Unity Hub' }"
+```
+
+If the run died, `Temp/UnityLockfile` is usually still there. Kill the stale
+processes and delete it. Note that a failed launch can also leave asset-import
+workers behind, which hold the lock on their own.
+
 ## Layout
 
 ```
@@ -48,9 +90,16 @@ Assets/ContainmentDetail/
   Core/          asmdef, no UnityEngine — the rules
     Sim/         WorldState, Movement, SimConfig, entities
   Core.Tests/    asmdef, Editor-only, references Core
+  Editor/        asmdef, Editor-only
+    Screenshot/  headless render harness + Core<->Unity vector bridge
   Runtime/       (not yet) UnityEngine + netcode: presentation, input, replication
-  Editor/        (not yet) content validation and the attribution audit
 ```
+
+`CoreVectorBridge` is the only place `System.Numerics.Vector3` and
+`UnityEngine.Vector3` meet. That friction is the cost of the `Core` boundary and
+it is deliberate — every conversion is a spot where engine types could leak
+inward, so they go through one auditable file rather than scattered inline
+casts.
 
 ## Ported, not reinvented
 
