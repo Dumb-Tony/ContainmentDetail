@@ -1,5 +1,48 @@
 # Engine spike — Babylon.js vs Three.js
 
+> **This spike may be answering the wrong question.** It compares two *browser*
+> engines because GDD 20.2 assumes a browser prototype. If the project goes
+> straight to a native engine — Unity, Unreal, Godot — the comparison below is
+> moot and the browser client becomes throwaway. See
+> [NATIVE_ENGINE.md](NATIVE_ENGINE.md). Settle that question first; it decides
+> whether anything here matters.
+
+## Status: partial
+
+Bundle cost is measured. **Frame time, GC pauses and draw calls are not**, and
+they are the criteria the decision actually turns on.
+
+Measuring them needs a browser that is compositing frames, which the
+development environment here could not provide. A headless fallback renders
+through SwiftShader in software, which produces authoritative-looking numbers
+that say nothing about GPU behaviour — worse than no data, because they invite
+a decision that feels evidence-backed and is not.
+
+`spike/` contains both scenes, built from one shared spec so neither gets an
+easier scene, plus identical instrumentation reporting median/p95/worst frame
+time. Run each page in a real window and read `window.__spikeResult`.
+
+### Measured: bundle cost
+
+Vite production build, minified, engine chunks isolated, deep named imports on
+both sides (`@babylonjs/core`, not the UMD `babylonjs` bundle, which cannot be
+tree-shaken at all).
+
+| | Three 0.185.1 | Babylon 9.19.0 | Ratio |
+|---|---|---|---|
+| Raw | 507.5 kB | 1,601.4 kB | **3.16x** |
+| Gzipped | 127.3 kB | 376.4 kB | **2.96x** |
+
+Babylon ships roughly three times the bytes for the same scene: three rooms, a
+corridor, 10 dynamic point lights, 40 props, exponential fog, one animated mesh.
+
+Two caveats against over-reading this. The Babylon build includes
+`SceneInstrumentation` for its draw-call counter, which Three exposes free via
+`renderer.info` — a small asymmetry in Babylon's favour, nowhere near this
+margin. And bundle size is one criterion of eight. An engine that loads slower
+but holds frame rate better is the right choice for a horror game; this number
+cannot settle that.
+
 GDD 20.2 defers this decision deliberately: *"A two-week engine spike should
 compare scene workflow, animation, physics, profiling, input, and packaging
 before committing."* This is the rubric for that spike.

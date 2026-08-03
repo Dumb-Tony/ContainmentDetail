@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Engine spike — Three.js</title>
+    <style>
+      body { margin: 0; background: #0e1113; overflow: hidden; }
+      canvas { display: block; }
+      #result {
+        position: fixed; top: 8px; left: 8px; margin: 0; padding: 8px 10px;
+        background: #171b1ecc; color: #d6dde1; border: 1px solid #2a3136;
+        font: 12px/1.45 ui-monospace, Consolas, monospace; white-space: pre;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <pre id="result">sampling…</pre>
+    <script type="module" src="/src/three-main.ts"></script>
+  </body>
+</html>

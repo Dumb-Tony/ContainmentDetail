@@ -1,0 +1,23 @@
+{
+  "name": "containment-detail-engine-spike",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Babylon vs Three comparison for GDD 20.2. Throwaway — not part of the game build.",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite"
+  },
+  "dependencies": {
+    "@babylonjs/core": "9.19.0",
+    "three": "0.185.1"
+  },
+  "devDependencies": {
+    "@types/three": "0.185.3",
+    "typescript": "^5.6.0",
+    "vite": "^5.4.0"
+  },
+  "allowScripts": {
+    "esbuild@0.21.5": true
+  }
+}
