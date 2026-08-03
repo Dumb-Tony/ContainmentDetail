@@ -50,6 +50,13 @@ Against the list above:
 even though it was withdrawn. Verify the current licensing terms directly
 before committing — do not take any summary, including this one, as current.
 
+**Already installed:** Unity 6 (`6000.5.4f1`), with six existing Unity 6
+projects on this machine. Familiarity is not a tiebreaker here, it is most of
+the argument — GDD 24 rates team capacity as the Critical risk, and an engine
+already in hand costs nothing to learn.
+
+Structure sketch: [UNITY_STRUCTURE.md](UNITY_STRUCTURE.md).
+
 ## Unreal 5 — better on paper, worse in practice here
 
 Unreal is the *better technical fit* for two of the six requirements, and it is
