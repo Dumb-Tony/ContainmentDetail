@@ -144,8 +144,11 @@ namespace ContainmentDetail.Runtime.Tests
             yield return WaitForServerTicks(2);
             var before = ServerPositionOf(LocalPlayerId);
 
-            // NaN would poison every later comparison silently if it landed in
-            // the simulation, so the server drops it at the boundary.
+            // NaN would poison every later comparison silently, so it is dropped
+            // at both ends. The client guard matters independently: it predicts
+            // before the server's guard runs, so trusting the server alone lets
+            // a broken input source poison this client's own view while the
+            // server stays perfectly correct.
             _host.MoveIntent = new Vector2(float.NaN, float.NaN);
             yield return WaitForServerTicks(10);
 
@@ -153,6 +156,10 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(after.x, Is.Not.NaN, "NaN reached the simulation");
             Assert.That(after.z, Is.Not.NaN, "NaN reached the simulation");
             Assert.That(Vector3.Distance(after, before), Is.LessThan(0.001f));
+
+            var predicted = _host.Prediction.Predicted;
+            Assert.That(float.IsNaN(predicted.X), Is.False, "NaN reached client prediction");
+            Assert.That(float.IsNaN(predicted.Z), Is.False, "NaN reached client prediction");
         }
 
         [UnityTest]
@@ -167,6 +174,77 @@ namespace ContainmentDetail.Runtime.Tests
 
             var crates = _host.ServerWorld.Snapshot().Crates;
             Assert.That(crates.All(c => c.HeldBy == null), "a crate was grabbed from out of range");
+        }
+
+        [UnityTest]
+        public IEnumerator ClientPredictsItsOwnPlayer()
+        {
+            yield return WaitForServerTicks(4);
+
+            Assert.That(_host.Prediction, Is.Not.Null, "a client must have prediction state");
+            Assert.That(_host.Prediction.LastAck, Is.GreaterThan(0),
+                "acks are not reaching the client, so reconciliation never runs");
+        }
+
+        [UnityTest]
+        public IEnumerator InputIsProducedPerTickNotPerFrame()
+        {
+            // The bug this guards against: driving input from Update means a
+            // 144Hz machine queues nearly five times the input of a 60Hz one for
+            // the same held key, overflowing the server's bounded queue.
+            yield return WaitForServerTicks(2);
+
+            int seqBefore = _host.LocalInputSeq;
+            int tickBefore = _host.ServerWorld.Tick;
+
+            _host.MoveIntent = new Vector2(0f, 1f);
+            yield return WaitForServerTicks(30);
+
+            int inputs = _host.LocalInputSeq - seqBefore;
+            int ticks = _host.ServerWorld.Tick - tickBefore;
+
+            Assert.That(inputs, Is.EqualTo(ticks).Within(6),
+                $"produced {inputs} inputs across {ticks} ticks — input is not tick-paced");
+        }
+
+        [UnityTest]
+        public IEnumerator PredictionTracksTheServerOnAHost()
+        {
+            // Host mode is zero-RTT, so prediction has nothing to correct and
+            // must agree with the server exactly. Divergence here means client
+            // and server are running different movement rules, which no amount
+            // of latency tuning would fix.
+            yield return WaitForServerTicks(2);
+
+            _host.MoveIntent = new Vector2(0f, 1f);
+            yield return WaitForServerTicks(20);
+            _host.MoveIntent = Vector2.zero;
+            yield return WaitForServerTicks(4);
+
+            var server = ServerPositionOf(LocalPlayerId);
+            var predicted = _host.Prediction.Predicted;
+
+            Assert.That(predicted.Z, Is.EqualTo(server.z).Within(0.05f),
+                "prediction and server disagree at zero latency");
+            Assert.That(_host.Prediction.LastCorrection, Is.LessThan(0.05f));
+        }
+
+        [UnityTest]
+        public IEnumerator LocalPlayerViewFollowsPredictionNotTheRawSnapshot()
+        {
+            yield return WaitForServerTicks(2);
+
+            _host.MoveIntent = new Vector2(0f, 1f);
+            yield return WaitForServerTicks(20);
+
+            var view = _host.GetComponentsInChildren<Transform>()
+                .FirstOrDefault(t => t.name == LocalPlayerId);
+            Assert.That(view, Is.Not.Null, "no view for the local player");
+
+            var predicted = _host.Prediction.Predicted;
+            // The binder lifts the capsule by 0.9 so it stands on the floor.
+            Assert.That(view.position.z, Is.EqualTo(predicted.Z).Within(0.05f),
+                "local view is not being driven by prediction");
         }
 
         [UnityTest]

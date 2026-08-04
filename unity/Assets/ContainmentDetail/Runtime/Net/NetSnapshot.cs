@@ -22,12 +22,23 @@ namespace ContainmentDetail.Runtime.Net
         public float Yaw;
         public FixedString32Bytes Carrying;
 
+        /// <summary>
+        /// Newest input this player's client had applied as of this snapshot.
+        ///
+        /// Carried per player rather than per message because a snapshot is
+        /// broadcast to everyone, and an acknowledgement is meaningful only to
+        /// the client it belongs to. Four bytes per player is the cost of each
+        /// client being able to reconcile from a shared broadcast.
+        /// </summary>
+        public int AckSeq;
+
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
             serializer.SerializeValue(ref Id);
             serializer.SerializeValue(ref Position);
             serializer.SerializeValue(ref Yaw);
             serializer.SerializeValue(ref Carrying);
+            serializer.SerializeValue(ref AckSeq);
         }
     }
 

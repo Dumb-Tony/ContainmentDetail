@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ContainmentDetail.Core.Net;
 using ContainmentDetail.Core.Sim;
 using Unity.Netcode;
 using UnityEngine;
@@ -29,6 +30,18 @@ namespace ContainmentDetail.Runtime.Net
         WorldState _world;
         TickService _tick;
 
+        /// <summary>
+        /// Client only. Produces input at the tick rate rather than the frame
+        /// rate — without it a 144Hz machine would queue nearly five times the
+        /// input of a 60Hz one for the same held key, overflow the server's
+        /// bounded queue, and diverge.
+        /// </summary>
+        TickService _clientTick;
+
+        /// <summary>Client only. Predicts the local player between snapshots.</summary>
+        PredictionClient _prediction;
+        bool _predictionSeeded;
+
         WorldViewBinder _views;
         int _ticksSinceSnapshot;
         int _inputSeq;
@@ -42,6 +55,16 @@ namespace ContainmentDetail.Runtime.Net
 
         /// <summary>Server-side world, for tests and tooling. Null off the server.</summary>
         public WorldState ServerWorld => _world;
+
+        /// <summary>Local prediction state, for tests and HUD. Null off a client.</summary>
+        public PredictionClient Prediction => _prediction;
+
+        /// <summary>Inputs produced locally. Should track ticks, never frames.</summary>
+        public int LocalInputSeq => _inputSeq;
+
+        /// <summary>Core id of the player this peer controls.</summary>
+        public string LocalPlayerId =>
+            NetworkManager != null ? PlayerIdFor(NetworkManager.LocalClientId) : null;
 
         /// <summary>
         /// Core identifies players by string; NGO by client id. Deriving the
@@ -69,6 +92,12 @@ namespace ContainmentDetail.Runtime.Net
                 NetworkManager.OnClientConnectedCallback += AddPlayer;
                 NetworkManager.OnClientDisconnectCallback += RemovePlayer;
             }
+
+            if (IsClient)
+            {
+                _clientTick = new TickService();
+                _prediction = new PredictionClient();
+            }
         }
 
         public override void OnNetworkDespawn()
@@ -89,7 +118,7 @@ namespace ContainmentDetail.Runtime.Net
         void Update()
         {
             if (IsServer) ServerTick();
-            if (IsClient) SendInput();
+            if (IsClient) ClientTick();
         }
 
         void ServerTick()
@@ -123,6 +152,7 @@ namespace ContainmentDetail.Runtime.Net
                     Position = new Vector3(p.Position.X, p.Position.Y, p.Position.Z),
                     Yaw = p.Yaw,
                     Carrying = p.Carrying ?? string.Empty,
+                    AckSeq = _world.AckFor(p.Id),
                 };
             }
 
@@ -150,10 +180,57 @@ namespace ContainmentDetail.Runtime.Net
             if (!IsHost || NetworkManager.ConnectedClientsIds.Count > 1) SnapshotRpc(payload);
         }
 
-        void SendInput()
+        /// <summary>
+        /// One input per simulation tick, never per rendered frame.
+        ///
+        /// Each input is predicted locally the moment it is sent, so the player
+        /// sees the result of their own movement immediately rather than a
+        /// round trip later.
+        /// </summary>
+        void ClientTick()
         {
-            _inputSeq++;
-            SubmitInputRpc(_inputSeq, MoveIntent.x, MoveIntent.y, Yaw);
+            int ticks = _clientTick.Advance(Time.deltaTime);
+            if (ticks == 0) return;
+
+            // The client validates its own input before predicting with it.
+            //
+            // The server guards too, but that guard runs after prediction has
+            // already happened locally — so trusting it alone lets a broken
+            // input source poison this client's own view while the server stays
+            // perfectly correct. Non-finite intent becomes no intent: dropping
+            // the input entirely would also stall the ack stream that
+            // reconciliation depends on.
+            float moveX = MoveIntent.x;
+            float moveZ = MoveIntent.y;
+            float yaw = Yaw;
+
+            if (!IsFinite(moveX) || !IsFinite(moveZ)) { moveX = 0f; moveZ = 0f; }
+            if (!IsFinite(yaw)) yaw = 0f;
+
+            for (int i = 0; i < ticks; i++)
+            {
+                _inputSeq++;
+                var command = new InputCommand(_inputSeq, moveX, moveZ, yaw);
+
+                _prediction.RecordInput(command);
+                SubmitInputRpc(command.Seq, command.MoveX, command.MoveZ, command.Yaw);
+            }
+
+            // Draw the local player at tick rate rather than waiting for the
+            // next snapshot. Updating only on snapshots would show local
+            // movement at the 15Hz wire rate, which is most of the benefit of
+            // predicting thrown away.
+            DrawPredictedLocalPlayer(yaw);
+        }
+
+        void DrawPredictedLocalPlayer(float yaw)
+        {
+            if (_prediction == null || _views == null) return;
+            string id = LocalPlayerId;
+            if (id == null) return;
+
+            var p = _prediction.Predicted;
+            _views.SyncPlayer(id, new Vector3(p.X, p.Y, p.Z), yaw);
         }
 
         /// <summary>Requests a grab or release. The server decides whether it happens.</summary>
@@ -207,13 +284,38 @@ namespace ContainmentDetail.Runtime.Net
             LastAppliedTick = payload.Tick;
 
             var live = new HashSet<string>();
+            string localId = LocalPlayerId;
 
             if (payload.Players != null)
                 foreach (var p in payload.Players)
                 {
                     string id = p.Id.ToString();
                     live.Add(id);
-                    _views.SyncPlayer(id, p.Position, p.Yaw);
+
+                    // Remote players are drawn where the server says. Only the
+                    // local player is predicted — guessing at other people's
+                    // input has no upside.
+                    if (_prediction == null || id != localId)
+                    {
+                        _views.SyncPlayer(id, p.Position, p.Yaw);
+                        continue;
+                    }
+
+                    // A late joiner does not start at the origin, so seed from
+                    // the first snapshot rather than assuming.
+                    if (!_predictionSeeded)
+                    {
+                        _prediction.Reset(new System.Numerics.Vector3(
+                            p.Position.x, p.Position.y, p.Position.z));
+                        _predictionSeeded = true;
+                    }
+
+                    _prediction.ApplySnapshot(
+                        new System.Numerics.Vector3(p.Position.x, p.Position.y, p.Position.z),
+                        p.AckSeq);
+
+                    var predicted = _prediction.Predicted;
+                    _views.SyncPlayer(id, new Vector3(predicted.X, predicted.Y, predicted.Z), p.Yaw);
                 }
 
             if (payload.Crates != null)

@@ -134,11 +134,48 @@ the server never applied and converges on server truth.
 - **Bandwidth.** Snapshots are full state with no delta encoding. That is the
   right order — measure first — but nothing has measured it yet.
 
+### Prediction is wired
+
+`NetworkedWorldHost` predicts the local player and draws it at tick rate.
+**23/23 PlayMode and 31/31 EditMode.**
+
+`ackSeq` rides in `PlayerSnap` rather than on the message, because a snapshot is
+broadcast and an acknowledgement is meaningful only to the client it belongs to.
+Four bytes per player buys each client the ability to reconcile from a shared
+broadcast.
+
+Only the local player is predicted. Remote players are drawn where the server
+says — guessing at other people's input has no upside.
+
+Wiring it up surfaced two defects that the earlier commit had shipped:
+
+**Input was produced per frame, not per tick.** `SendInput` ran from `Update`,
+so a 144Hz machine would queue nearly five times the input of a 60Hz one for the
+same held key, overflow the server's bounded queue and diverge. The client now
+has its own `TickService`. `InputIsProducedPerTickNotPerFrame` guards it.
+
+**The client validated nothing.** The NaN guard lived only on the server RPC,
+which runs *after* the client has already predicted locally — so a broken input
+source poisoned this client's own view while the server stayed perfectly
+correct. Unity caught it as `transform.position assign attempt ... is not valid`.
+Both ends now guard independently.
+
+A third, smaller: the local view updated only when a snapshot arrived, so it
+showed local movement at the 15Hz wire rate. That is most of the benefit of
+predicting thrown away. It now redraws every client tick.
+
+### Still not covered
+
+- **Two genuinely separate peers.** Host mode is one process; the latency
+  harness is a model, not a socket. Neither exercises the real transport, and
+  host mode is zero-RTT so prediction has nothing to correct there.
+- **Bandwidth.** Snapshots are full state with no delta encoding. Right order —
+  measure first — but nothing has measured it.
+
 ### Next
 
-Fold `PredictionClient` into `NetworkedWorldHost` so the local player is drawn
-predicted rather than snapshot-lagged, then measure snapshot size against a real
-connection.
+Two real clients over a real transport. It is the first thing neither test layer
+covers, and the only way to see prediction actually correcting something.
 
 ---
 
