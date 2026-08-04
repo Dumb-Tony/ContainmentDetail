@@ -1,4 +1,88 @@
-# Netcode: the FishNet spike
+# Netcode
+
+**Decision: Netcode for GameObjects.** Not as a compromise — see
+[the architecture argument](#why-ngo-fits-this-project-better-than-it-looks),
+which is the part that actually changed my mind.
+
+| | FishNet 4.7.2 | NGO 2.13.1 |
+|---|---|---|
+| Compiles on Unity 6.5 | **No** — 48 `CS0619` errors | **Yes** — 0 errors |
+| Built-in prediction | Yes | No, building blocks only |
+| First-party | No | Yes |
+| Cost to install here | blocked | 21/21 tests still green |
+
+---
+
+## The NGO spike
+
+Installed `com.unity.netcode.gameobjects@2.13.1` from the Unity registry.
+`Unity.Netcode.Runtime.dll` compiled at 670 KB, zero errors, and all 21 EditMode
+tests still pass. `ContainmentDetail.Core.dll` references neither `UnityEngine`
+nor `Netcode` — adding a networking library did not touch the boundary, which is
+the whole point of having one.
+
+### What NGO does and does not give you
+
+It does **not** ship client-side prediction and reconciliation. Unity's own
+documentation is direct about it: *"Netcode for GameObjects doesn't have a full
+implementation of client-side prediction and reconciliation."*
+
+What it provides instead is `AnticipatedNetworkVariable` and
+`AnticipatedNetworkTransform` — primitives that separate the authoritative value
+from the value shown to players. History tracking, correction detection and
+resync are left to the developer. There is no input replay and no rollback;
+Unity's docs list deterministic rollback under techniques *not* relevant to NGO.
+
+On paper that is a clear loss against FishNet.
+
+### Why NGO fits this project better than it looks
+
+FishNet's built-in prediction assumes the thing being predicted is Unity state —
+`NetworkBehaviour` fields, transforms, rigidbodies. It reconciles *its own*
+representation.
+
+This project's simulation is not Unity state. `ContainmentDetail.Core` owns a
+plain C# `WorldState` that knows nothing about the engine, and the prediction
+algorithm it needs is already designed and already tested:
+
+- inputs are queued and consumed one per tick, from a bounded queue
+- the client keeps unacknowledged inputs and replays them from the last
+  server-confirmed position
+- the resulting error is eased rather than snapped, unless it is large
+
+That is exactly what the retired browser prototype did, and its rules survive in
+`WorldState` today. Replaying it is not novel work — it is re-expressing a
+tested algorithm on top of a different pipe.
+
+So the requirement is not "give me prediction". It is "move bytes reliably, tell
+me the tick, and tell me who owns what". NGO does all three. FishNet's headline
+feature would be fighting our architecture rather than serving it, because it
+wants to own a simulation that `Core` already owns.
+
+**This inverts the earlier recommendation, and it should.** The FishNet argument
+in [NATIVE_ENGINE.md](NATIVE_ENGINE.md) was made before `Core` existed as a
+compiled, tested boundary. It was right for a project whose simulation lived in
+`MonoBehaviour`s. It is not right for this one.
+
+### What would justify revisiting
+
+- NGO's `AnticipatedNetworkVariable` proving unusable for a non-Unity simulation
+  once wired for real.
+- Prediction under simulated latency turning out to need more than the browser
+  prototype's algorithm.
+- FishNet merging #1051 and #1052 *and* a measured reason to prefer it.
+
+### Next
+
+Wire `WorldHost` behind NGO: server owns `WorldState`, clients send input intent
+by RPC, server broadcasts snapshots. The ownership rule does not change —
+netcode replicates, `Core` decides. Prediction comes after, as a `Core`-side
+replay, and gets tested under simulated latency, which the browser prototype
+never managed.
+
+---
+
+## The FishNet spike
 
 **Result: FishNet does not compile on Unity 6.5. Blocked, not rejected.**
 
@@ -76,19 +160,15 @@ one means removing the other.
 suggestion: six other projects on this machine are on 6000.5.4f1, and moving a
 whole project to dodge one dependency inverts the priority.
 
-## Recommendation
+## Outcome
 
-**Spike NGO next, and keep FishNet as the preferred destination.**
+Option 3 was taken and NGO won on its own merits, not just on availability —
+see the NGO section above. NGO being first-party also stopped mattering as a
+tiebreaker and started mattering as a principle: the thing that broke FishNet
+was Unity changing its own API, and first-party code does not lag itself.
 
-The argument for FishNet was never "it is the only option" — it was prediction
-and reconciliation out of the box. That advantage is worth nothing while it does
-not compile. NGO being first-party is not a small point given what just
-happened: the thing that broke FishNet is Unity changing its own API, and
-first-party code does not lag itself.
-
-If NGO's prediction turns out to be materially worse, option 2 becomes the
-sensible bridge — take the fork, ship the vertical slice, and move to upstream
-FishNet when #1051 and #1052 land.
+Options 2 and 4 stay on the shelf. If NGO's prediction disappoints once wired,
+pointing the git URL at a fork with #1051 applied is a working bridge.
 
 ## What this cost
 
