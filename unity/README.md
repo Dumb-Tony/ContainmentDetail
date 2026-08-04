@@ -30,16 +30,43 @@ a grab.
 
 ## Running the tests
 
-From this directory, headless:
+Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
+`WorldHost`, which only exists once a MonoBehaviour is ticking.
 
 ```bash
-"/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform EditMode -testResults results.xml -logFile test.log
+"/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform EditMode -testResults edit.xml -logFile edit.log
 ```
 
-Do not pass `-quit` alongside `-runTests` — it races the run and the editor
-exits before results are written.
+```bash
+"/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
+```
 
-In the editor: **Window > General > Test Runner > EditMode**.
+Current: **21 EditMode** (~0.1s) and **11 PlayMode** (~4.5s).
+
+In the editor: **Window > General > Test Runner**.
+
+### Batchmode discipline
+
+Three rules, each learned by hitting it:
+
+**One Unity at a time.** A stale instance keeps the project lock and the next
+run dies almost immediately with return code 1 and a ~1KB log that explains
+nothing. Always pre-flight:
+
+```bash
+powershell "Get-Process | Where-Object { $_.ProcessName -match '^Unity' -and $_.ProcessName -ne 'Unity Hub' } | Stop-Process -Force" && rm -f Temp/UnityLockfile
+```
+
+Note the Editor being open counts. Batchmode and a running Editor are mutually
+exclusive.
+
+**Wait for the artefact, not the exit code.** The shell frequently returns while
+Unity is still importing, so a `results.xml` check immediately after the command
+reports a false negative. Poll for the file, with a fallback for the process
+disappearing without writing one.
+
+**Never pass `-quit` alongside `-runTests` or `-executeMethod`.** It races the
+run and the editor exits before results are written.
 
 ## Headless screenshots
 
@@ -89,11 +116,21 @@ workers behind, which hold the lock on their own.
 Assets/ContainmentDetail/
   Core/          asmdef, no UnityEngine — the rules
     Sim/         WorldState, Movement, SimConfig, entities
-  Core.Tests/    asmdef, Editor-only, references Core
+  Core.Tests/    asmdef, Editor-only, references Core — 21 tests
+  Runtime/       UnityEngine: WorldHost, LocalInputSource, CoreVectors
+  Runtime.Tests/ asmdef, PlayMode — 11 tests
   Editor/        asmdef, Editor-only
     Screenshot/  headless render harness + Core<->Unity vector bridge
-  Runtime/       (not yet) UnityEngine + netcode: presentation, input, replication
 ```
+
+`WorldHost` owns the authoritative `WorldState` and mirrors it into GameObjects.
+That direction is the rule, and `ViewsCannotWriteBackIntoTheSimulation` makes it
+falsifiable: shoving a view 50 metres must not move the simulated crate, and the
+view must be corrected on the next sync. Views also carry no colliders — a
+collider implies the object is physics-simulated, and it is not.
+
+When netcode arrives it takes over deciding *when* to tick and *who* may send
+input. The ownership rule does not change.
 
 `CoreVectorBridge` is the only place `System.Numerics.Vector3` and
 `UnityEngine.Vector3` meet. That friction is the cost of the `Core` boundary and
