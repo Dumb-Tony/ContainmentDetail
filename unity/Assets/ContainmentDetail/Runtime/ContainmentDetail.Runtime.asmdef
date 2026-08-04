@@ -1,7 +1,11 @@
 {
   "name": "ContainmentDetail.Runtime",
   "rootNamespace": "ContainmentDetail.Runtime",
-  "references": ["ContainmentDetail.Core"],
+  "references": [
+    "ContainmentDetail.Core",
+    "Unity.Netcode.Runtime",
+    "Unity.Collections"
+  ],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

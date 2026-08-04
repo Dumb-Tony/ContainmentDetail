@@ -72,13 +72,33 @@ compiled, tested boundary. It was right for a project whose simulation lived in
   prototype's algorithm.
 - FishNet merging #1051 and #1052 *and* a measured reason to prefer it.
 
+### Wired
+
+`Runtime/Net/NetworkedWorldHost.cs` — **19/19 PlayMode tests pass**, 8 of them
+covering the networked path in host mode.
+
+Only the server owns a `WorldState`; `ServerWorld` is null on a pure client and
+that is deliberate. Clients send movement intent by RPC and receive snapshots.
+The trust boundary is `SenderClientId`: the Core player id is derived from the
+connection, never from the payload, so a client cannot submit input as somebody
+else. Non-finite input is dropped at the edge rather than clamped, because one
+NaN poisons every later comparison silently.
+
+`Core` still references neither `UnityEngine` nor `Netcode`.
+
+**What host-mode testing cannot prove**, listed rather than assumed:
+
+- Two genuinely separate peers. Host mode is server and client in one process.
+- Anything about latency. Everything so far is a zero-RTT loopback, where
+  prediction has nothing to correct.
+
 ### Next
 
-Wire `WorldHost` behind NGO: server owns `WorldState`, clients send input intent
-by RPC, server broadcasts snapshots. The ownership rule does not change —
-netcode replicates, `Core` decides. Prediction comes after, as a `Core`-side
-replay, and gets tested under simulated latency, which the browser prototype
-never managed.
+Client prediction, as a Core-side replay of unacknowledged inputs against the
+last server-confirmed snapshot — the algorithm the browser prototype ran and the
+one thing it never tested under load. It needs a simulated-latency harness
+first; without one, prediction code that does nothing looks identical to
+prediction code that works.
 
 ---
 

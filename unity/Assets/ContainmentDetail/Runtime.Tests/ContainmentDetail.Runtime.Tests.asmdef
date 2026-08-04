@@ -4,6 +4,9 @@
   "references": [
     "ContainmentDetail.Core",
     "ContainmentDetail.Runtime",
+    "Unity.Netcode.Runtime",
+    "Unity.Networking.Transport",
+    "Unity.Collections",
     "UnityEngine.TestRunner"
   ],
   "includePlatforms": [],

@@ -28,9 +28,7 @@ namespace ContainmentDetail.Runtime
         [Header("Presentation")]
         [SerializeField] Transform viewRoot;
 
-        readonly Dictionary<string, Transform> _playerViews = new Dictionary<string, Transform>();
-        readonly Dictionary<string, Transform> _crateViews = new Dictionary<string, Transform>();
-
+        WorldViewBinder _views;
         TickService _tick;
         int _inputSeq;
 
@@ -52,6 +50,8 @@ namespace ContainmentDetail.Runtime
                 root.transform.SetParent(transform, false);
                 viewRoot = root.transform;
             }
+
+            _views = new WorldViewBinder(viewRoot);
         }
 
         void Update()
@@ -93,46 +93,10 @@ namespace ContainmentDetail.Runtime
             var snapshot = World.Snapshot();
 
             foreach (var player in snapshot.Players)
-            {
-                var view = ViewFor(_playerViews, player.Id, PrimitiveType.Capsule,
-                    new Vector3(0.7f, 0.9f, 0.7f), new Color(0.31f, 0.73f, 0.77f));
-                view.position = player.Position.ToUnity() + Vector3.up * 0.9f;
-                view.rotation = Quaternion.Euler(0f, player.Yaw * Mathf.Rad2Deg, 0f);
-            }
+                _views.SyncPlayer(player.Id, player.Position.ToUnity(), player.Yaw);
 
             foreach (var crate in snapshot.Crates)
-            {
-                var view = ViewFor(_crateViews, crate.Id, PrimitiveType.Cube,
-                    Vector3.one * 0.5f, new Color(0.85f, 0.64f, 0.24f));
-                view.position = crate.Position.ToUnity();
-            }
-        }
-
-        Transform ViewFor(
-            IDictionary<string, Transform> cache,
-            string id,
-            PrimitiveType type,
-            Vector3 scale,
-            Color colour)
-        {
-            if (cache.TryGetValue(id, out var existing) && existing != null) return existing;
-
-            var go = GameObject.CreatePrimitive(type);
-            go.name = id;
-            go.transform.SetParent(viewRoot, false);
-            go.transform.localScale = scale;
-
-            // Views are presentation only; colliders would let physics push them
-            // and imply they are simulated, which they are not.
-            var collider = go.GetComponent<Collider>();
-            if (collider != null) Destroy(collider);
-
-            var renderer = go.GetComponent<MeshRenderer>();
-            if (renderer != null && renderer.sharedMaterial != null)
-                renderer.material = new Material(renderer.sharedMaterial) { color = colour };
-
-            cache[id] = go.transform;
-            return go.transform;
+                _views.SyncCrate(crate.Id, crate.Position.ToUnity(), crate.HeldBy != null);
         }
     }
 }
