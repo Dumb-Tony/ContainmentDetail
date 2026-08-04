@@ -143,17 +143,18 @@ ScriptableObjects as a build artefact. Keep the JSON authoritative.
 
 ## Netcode
 
-**FishNet**, most likely. The reason is narrow: this game needs client-side
-prediction with reconciliation, and FishNet ships it. Mirror is simpler and
-well-proven but leaves prediction to you — and prediction is the part of the
-browser prototype I never got to test under real latency, which is a fair
-signal about how easy it is to get wrong.
+**Spiked, and blocked.** FishNet was the pick — it ships the client-side
+prediction and reconciliation this game needs — but it does not compile on
+Unity 6.5, because Unity escalated two API deprecations to hard errors and
+FishNet's latest release predates them. Fixes exist as unmerged community PRs.
 
-Netcode for GameObjects has improved considerably in Unity 6 and is worth a
-timed comparison rather than dismissal. Verify all three against current
-versions; this is the corner of the ecosystem that moves fastest.
+Full finding and the four options: [NETCODE.md](NETCODE.md). Current
+recommendation is to spike Netcode for GameObjects next while keeping FishNet
+as the preferred destination.
 
-Whichever wins, the boundary holds: netcode replicates, `Core` decides.
+Whichever wins, the boundary holds: netcode replicates, `Core` decides. That is
+also why the spike cost nothing — no game code was written against FishNet, and
+`Core` never learns a networking library exists.
 
 ## Editor tooling worth building early
 
