@@ -7,18 +7,18 @@ bar to zero.
 
 ## Status
 
-Milestone 0. The replication spike runs: typecheck clean, 14/14 simulation
-tests, 12/12 wire-protocol checks against a live server.
-[`docs/MILESTONE_0.md`](docs/MILESTONE_0.md) records exactly what is verified,
-what is not, and how to start it.
+Milestone 0 complete on the engineering side, now building in Unity 6.
+
+**32 tests passing headless** — 21 EditMode covering the rules with no engine
+involved, 11 PlayMode covering the host that ticks them.
+[`unity/README.md`](unity/README.md) explains how to run them and the batchmode
+discipline that makes it reliable.
 
 ```
-GAME_BIBLE/   the design bible
+GAME_BIBLE/   the design bible — the design authority
 content/      attribution records and content schemas
-docs/         milestone status, engine spike rubric
-src/shared/   protocol, types, config, movement — imported by both sides
-src/server/   authoritative simulation and transport
-src/client/   transport, 2D debug renderer, prediction
+docs/         milestone status, engine decisions, structure
+unity/        the game
 ```
 
 ## Design source of truth
@@ -30,17 +30,22 @@ authority. When a decision contradicts it, update the document and note which
 assumption changed — the Document Purpose section requires a version note and an
 explicit statement of what changed.
 
-## Intended stack
+## Stack
 
-Per GDD section 20, the prototype targets a desktop browser:
+**Unity 6** (`6000.5.4f1`), targeting Windows PC via Steam.
 
-- TypeScript, Vite
-- Babylon.js or Three.js, chosen after a timed engine spike
-- Node.js authoritative session server over WebSocket
-- Versioned JSON schemas for anomaly and mission content
+GDD 20 specifies a browser prototype and defers the native question to 20.11.
+That question was asked early and answered: see
+[`docs/NATIVE_ENGINE.md`](docs/NATIVE_ENGINE.md) for the reasoning and
+[`docs/UNITY_STRUCTURE.md`](docs/UNITY_STRUCTURE.md) for the shape.
 
-This is deliberately different from `bedroom-racers/`, which is plain
-browser JS with no build server. The two games share a repository, nothing else.
+The browser prototype that proved Milestone 0 has been retired — what it proved
+and what survived it is recorded in
+[`docs/BROWSER_PROTOTYPE.md`](docs/BROWSER_PROTOTYPE.md).
+
+The architectural rule everything else hangs off:
+**`ContainmentDetail.Core` does not reference `UnityEngine`**, enforced by the
+compiler rather than by convention.
 
 ## Licensing constraint
 
@@ -53,3 +58,8 @@ to game code and assets.
 
 Practical rule for this repo: no SCP-derived content lands without its
 attribution record landing in the same commit.
+
+The first anomaly is deliberately original, not an SCP
+(`content/anomalies/graybox-draught.json`, `licensingRecordId: null`), so the
+whole discovery-to-procedure loop can be built and tested while that question
+is still open with counsel.

@@ -1,4 +1,6 @@
-node_modules/
-dist/
-.vite/
-*.tsbuildinfo
+# Unity has its own .gitignore in unity/. This file covers the game root only.
+
+# Editor and OS cruft
+.vs/
+.idea/
+*.tmp
