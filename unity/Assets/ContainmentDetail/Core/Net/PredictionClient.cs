@@ -1,0 +1,103 @@
+using System.Collections.Generic;
+using System.Numerics;
+using ContainmentDetail.Core.Sim;
+
+namespace ContainmentDetail.Core.Net
+{
+    /// <summary>
+    /// Client-side prediction and reconciliation for the local player.
+    ///
+    /// Lives in Core, with no engine and no transport, because that is what
+    /// makes it testable under simulated latency — and prediction that has
+    /// never been tested under latency is prediction you have no reason to
+    /// trust. NGO ships no prediction of its own (see docs/NETCODE.md); this is
+    /// the replacement, and it is the same algorithm the retired browser
+    /// prototype ran.
+    ///
+    /// The loop:
+    ///   1. every tick, apply the input locally and remember it
+    ///   2. when a snapshot arrives, discard inputs the server has applied
+    ///   3. replay what is left on top of the server's confirmed position
+    ///   4. ease toward that result rather than snapping, unless it is far
+    ///
+    /// Only the local player is predicted. Remote players come from snapshots
+    /// as-is — predicting other people's input is guesswork with no upside.
+    /// </summary>
+    public sealed class PredictionClient
+    {
+        /// <summary>Beyond this divergence, snap — easing would visibly crawl.</summary>
+        public const float SnapThresholdMetres = 2f;
+
+        /// <summary>Fraction of remaining error removed per correction.</summary>
+        public const float CorrectionRate = 0.2f;
+
+        readonly List<InputCommand> _pending = new List<InputCommand>();
+        readonly float _tickSeconds;
+
+        public PredictionClient(float tickSeconds = SimConfig.TickSeconds)
+            => _tickSeconds = tickSeconds;
+
+        /// <summary>Where the local player is drawn.</summary>
+        public Vector3 Predicted { get; private set; }
+
+        /// <summary>The server's last word on where the local player is.</summary>
+        public Vector3 Confirmed { get; private set; }
+
+        /// <summary>Inputs sent but not yet acknowledged.</summary>
+        public int PendingCount => _pending.Count;
+
+        /// <summary>Divergence measured at the last snapshot, before easing.</summary>
+        public float LastCorrection { get; private set; }
+
+        public int LastAck { get; private set; }
+
+        /// <summary>Applies an input locally and remembers it for replay.</summary>
+        public void RecordInput(InputCommand command)
+        {
+            _pending.Add(command);
+            Predicted = Movement.ApplyMoveIntent(
+                Predicted, command.MoveX, command.MoveZ, _tickSeconds);
+        }
+
+        /// <summary>
+        /// Reconciles against the server.
+        ///
+        /// <paramref name="ackSeq"/> is a high-water mark: the newest input the
+        /// server has applied. That is what makes packet loss self-healing — a
+        /// lost input is never acknowledged individually, but a later ack
+        /// clears it along with everything older, and the client converges on
+        /// server truth instead of replaying a movement that never happened.
+        /// </summary>
+        public void ApplySnapshot(Vector3 confirmedPosition, int ackSeq)
+        {
+            Confirmed = confirmedPosition;
+            if (ackSeq > LastAck) LastAck = ackSeq;
+
+            _pending.RemoveAll(command => command.Seq <= LastAck);
+
+            var replayed = confirmedPosition;
+            foreach (var command in _pending)
+                replayed = Movement.ApplyMoveIntent(
+                    replayed, command.MoveX, command.MoveZ, _tickSeconds);
+
+            LastCorrection = Movement.DistanceXZ(replayed, Predicted);
+
+            Predicted = LastCorrection > SnapThresholdMetres
+                ? replayed
+                : new Vector3(
+                    Predicted.X + (replayed.X - Predicted.X) * CorrectionRate,
+                    replayed.Y,
+                    Predicted.Z + (replayed.Z - Predicted.Z) * CorrectionRate);
+        }
+
+        /// <summary>Called on reconnect: the old session's inputs mean nothing.</summary>
+        public void Reset(Vector3 position)
+        {
+            _pending.Clear();
+            Predicted = position;
+            Confirmed = position;
+            LastAck = 0;
+            LastCorrection = 0f;
+        }
+    }
+}

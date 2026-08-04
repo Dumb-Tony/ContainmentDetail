@@ -92,13 +92,53 @@ NaN poisons every later comparison silently.
 - Anything about latency. Everything so far is a zero-RTT loopback, where
   prediction has nothing to correct.
 
+### Prediction, and the latency harness
+
+`Core/Net/PredictionClient.cs` — **31/31 EditMode tests pass**, 10 of them under
+simulated latency, jitter and loss.
+
+This is the piece NGO does not ship, and the reason not shipping it costs little
+here: prediction is a `Core`-side replay of unacknowledged inputs against the
+last server-confirmed snapshot. No engine, no transport, no `MonoBehaviour`.
+
+`Core.Tests/SimulatedLink.cs` is the harness. It is **tick-driven and seeded**,
+not wall-clock and random — a latency test that sleeps is a flaky test, and a
+red run that cannot be reproduced teaches nothing. Jitter genuinely reorders,
+because out-of-order delivery is the case that quietly breaks naive
+reconciliation.
+
+`Core.Tests/PredictionUnderLatencyTests.cs` runs a client and a real
+`WorldState` server across two lossy links in lockstep. Covered:
+
+- zero RTT — prediction must be exact, correction ~0
+- ~400ms RTT — the local player must not be able to tell
+- jitter with reordering — must still converge
+- 15% packet loss — must self-heal
+- loss costs distance but not correctness — the client may end up behind the
+  clean run, never ahead, because prediction inventing progress is the failure
+  that matters
+- the arena wall — where client and server most easily disagree and rubber-band
+- pending inputs stay bounded by RTT rather than growing without limit
+- `Reset` clears the stale ack, which would otherwise silently discard a new
+  session's inputs
+
+**Why loss self-heals:** `ackSeq` is a high-water mark, not a per-input
+acknowledgement. A dropped input is never acked on its own, but a later ack
+clears it along with everything older, so the client stops replaying a movement
+the server never applied and converges on server truth.
+
+### Still not covered
+
+- **Two genuinely separate peers.** Host mode is one process; the latency
+  harness is a model, not a socket. Neither proves the real transport.
+- **Bandwidth.** Snapshots are full state with no delta encoding. That is the
+  right order — measure first — but nothing has measured it yet.
+
 ### Next
 
-Client prediction, as a Core-side replay of unacknowledged inputs against the
-last server-confirmed snapshot — the algorithm the browser prototype ran and the
-one thing it never tested under load. It needs a simulated-latency harness
-first; without one, prediction code that does nothing looks identical to
-prediction code that works.
+Fold `PredictionClient` into `NetworkedWorldHost` so the local player is drawn
+predicted rather than snapshot-lagged, then measure snapshot size against a real
+connection.
 
 ---
 
