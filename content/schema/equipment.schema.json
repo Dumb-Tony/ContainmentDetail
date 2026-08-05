@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://containment-detail.invalid/schema/equipment.schema.json",
+  "title": "Equipment Catalog",
+  "description": "Carryable equipment definitions. Structure mirrors ContainmentDetail.Core.Items.ItemDefinition; GDD 20.6 requires content as versioned JSON validated at build and load, and GDD 10 is the design source for the roster.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["contentRevision", "items"],
+  "properties": {
+    "contentRevision": {
+      "type": "string",
+      "description": "Bumped on any roster or property change."
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName", "bulk", "role"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$",
+            "description": "Stable id, referenced by anomaly procedures and attribution records. Max 31 bytes — it crosses the wire as a FixedString32Bytes."
+          },
+          "displayName": { "type": "string", "minLength": 1 },
+          "bulk": {
+            "type": "string",
+            "enum": ["compact", "general", "long", "worn"],
+            "description": "Which GDD 9.2 slot family the item occupies."
+          },
+          "role": {
+            "type": "string",
+            "enum": ["detection", "containment", "support", "defensive"],
+            "description": "GDD 10 grouping; loadout coverage warnings are phrased in terms of it."
+          },
+          "deployable": {
+            "type": "boolean",
+            "default": false,
+            "description": "Can be placed into the world and left there."
+          }
+        }
+      }
+    }
+  }
+}

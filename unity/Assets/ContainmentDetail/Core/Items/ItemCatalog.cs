@@ -23,7 +23,36 @@ namespace ContainmentDetail.Core.Items
         public const string TraumaKit = "trauma-kit";
         public const string PortableBarrier = "portable-barrier";
 
-        static readonly Dictionary<string, ItemDefinition> Definitions =
+        static Dictionary<string, ItemDefinition> Definitions = BuiltIns();
+
+        /// <summary>
+        /// Replaces the whole roster from parsed content — the load half of GDD
+        /// 20.6's "validated at build and load". Parsing lives outside Core so
+        /// Core stays free of any JSON library; by the time definitions reach
+        /// here they are already validated data.
+        ///
+        /// Static mutable state is a deliberate, documented tradeoff: an
+        /// injected catalog instance would thread through Inventory and
+        /// WorldState for no behavioural gain while the process only ever hosts
+        /// one roster. Revisit if two worlds with different content ever need
+        /// to coexist in one process.
+        /// </summary>
+        public static void ReplaceAll(IEnumerable<ItemDefinition> definitions)
+        {
+            var next = new Dictionary<string, ItemDefinition>();
+            foreach (var definition in definitions)
+                next[definition.Id] = definition;
+
+            if (next.Count == 0)
+                throw new System.ArgumentException("an empty catalog would brick every inventory");
+
+            Definitions = next;
+        }
+
+        /// <summary>Restores the compiled-in roster. Tests use this to unpollute.</summary>
+        public static void ResetToBuiltIns() => Definitions = BuiltIns();
+
+        static Dictionary<string, ItemDefinition> BuiltIns() =>
             new Dictionary<string, ItemDefinition>
             {
                 [MotionSensor] = new ItemDefinition(
