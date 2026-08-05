@@ -101,6 +101,14 @@ namespace ContainmentDetail.Runtime
             return result;
         }
 
+        /// <summary>Leaves the field, if standing in the extraction zone.</summary>
+        public InteractResult Extract()
+        {
+            var result = World.Extract(LocalPlayerId);
+            if (!result.Ok) Debug.Log($"[world] extract refused: {result.Reason}");
+            return result;
+        }
+
         /// <summary>Picks up the nearest deployed item, if any is in reach.</summary>
         public InteractResult RetrieveNearest()
         {

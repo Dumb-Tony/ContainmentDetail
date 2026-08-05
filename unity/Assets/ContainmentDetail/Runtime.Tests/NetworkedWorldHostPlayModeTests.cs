@@ -306,6 +306,49 @@ namespace ContainmentDetail.Runtime.Tests
         }
 
         [UnityTest]
+        public IEnumerator ExtractionOverRpcEndsTheMission()
+        {
+            yield return WaitForServerTicks(4);
+
+            // Refused from the spawn — the zone is deliberately elsewhere.
+            LogAssert.Expect(LogType.Log, "[net] interact refused: not in the extraction zone");
+            _host.RequestExtract();
+            yield return WaitForServerTicks(4);
+            Assert.That(_host.ServerWorld.PlayerCount, Is.EqualTo(1));
+
+            // Walk into the zone, by distance rather than duration.
+            float yaw = Mathf.Atan2(SimConfig.ExtractionX, SimConfig.ExtractionZ);
+            _host.Yaw = yaw;
+            _host.MoveIntent = new Vector2(Mathf.Sin(yaw), Mathf.Cos(yaw));
+
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                bool inside = false;
+                foreach (var p in _host.ServerWorld.Snapshot().Players)
+                    if (p.Id == LocalPlayerId && WorldState.InExtractionZone(p.Position)) inside = true;
+                if (inside) break;
+                yield return null;
+            }
+            _host.MoveIntent = Vector2.zero;
+            yield return WaitForServerTicks(3);
+
+            _host.RequestExtract();
+
+            // WaitForServerTicks reads ServerWorld.Tick, which keeps advancing
+            // after extraction, so it remains safe to use here.
+            yield return WaitForServerTicks(6);
+
+            Assert.That(_host.ServerWorld.PlayerCount, Is.Zero, "the extract RPC never landed");
+            Assert.That(_host.MissionComplete, Is.True, "mission completion never replicated");
+            Assert.That(_host.ExtractedPlayers, Contains.Item(LocalPlayerId));
+
+            var view = _host.GetComponentsInChildren<Transform>()
+                .FirstOrDefault(t => t.name == LocalPlayerId);
+            Assert.That(view, Is.Null, "an extracted player's view was resurrected by prediction");
+        }
+
+        [UnityTest]
         public IEnumerator GrabSucceedsAfterWalkingIntoRange()
         {
             yield return WaitForServerTicks(2);

@@ -199,12 +199,17 @@ namespace ContainmentDetail.Runtime.Net
                 };
             }
 
+            var extracted = new Unity.Collections.FixedString32Bytes[_world.Extracted.Count];
+            for (int i = 0; i < extracted.Length; i++) extracted[i] = _world.Extracted[i];
+
             var payload = new WorldSnapshotPayload
             {
                 Tick = snapshot.Tick,
                 Players = players,
                 Crates = crates,
                 Deployed = deployed,
+                Extracted = extracted,
+                MissionComplete = _world.MissionComplete,
             };
 
             // A host is also a client; apply locally rather than round-tripping.
@@ -261,6 +266,11 @@ namespace ContainmentDetail.Runtime.Net
             string id = LocalPlayerId;
             if (id == null) return;
 
+            // An extracted player has left the simulation. SyncPlayer creates a
+            // view if one is missing, so drawing prediction here would resurrect
+            // a ghost capsule every tick after Retain removed it.
+            if (_extractedPlayers.Contains(id)) return;
+
             var p = _prediction.Predicted;
             _views.SyncPlayer(id, new Vector3(p.X, p.Y, p.Z), yaw);
         }
@@ -273,6 +283,17 @@ namespace ContainmentDetail.Runtime.Net
 
         /// <summary>Requests picking up the nearest deployed item.</summary>
         public void RequestRetrieveNearest() => RetrieveNearestRpc();
+
+        /// <summary>Requests leaving the field. Refused unless inside the zone.</summary>
+        public void RequestExtract() => ExtractRpc();
+
+        /// <summary>True once the server has declared the mission over.</summary>
+        public bool MissionComplete { get; private set; }
+
+        /// <summary>Players who have extracted, from the last snapshot.</summary>
+        public IReadOnlyList<string> ExtractedPlayers => _extractedPlayers;
+
+        readonly List<string> _extractedPlayers = new List<string>();
 
         /// <summary>
         /// The local player's carried items, from the last snapshot. Empty until
@@ -338,6 +359,15 @@ namespace ContainmentDetail.Runtime.Net
         /// it should be able to make.
         /// </summary>
         [Rpc(SendTo.Server)]
+        void ExtractRpc(RpcParams rpcParams = default)
+        {
+            var result = _world.Extract(PlayerIdFor(rpcParams.Receive.SenderClientId));
+            if (!result.Ok)
+                InteractRefusedRpc(result.Reason,
+                    RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+        }
+
+        [Rpc(SendTo.Server)]
         void RetrieveNearestRpc(RpcParams rpcParams = default)
         {
             string playerId = PlayerIdFor(rpcParams.Receive.SenderClientId);
@@ -364,6 +394,11 @@ namespace ContainmentDetail.Runtime.Net
         void ApplySnapshot(WorldSnapshotPayload payload)
         {
             LastAppliedTick = payload.Tick;
+            MissionComplete = payload.MissionComplete;
+
+            _extractedPlayers.Clear();
+            if (payload.Extracted != null)
+                foreach (var id in payload.Extracted) _extractedPlayers.Add(id.ToString());
 
             var live = new HashSet<string>();
             string localId = LocalPlayerId;

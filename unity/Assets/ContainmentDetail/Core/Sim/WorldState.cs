@@ -332,6 +332,52 @@ namespace ContainmentDetail.Core.Sim
             return nearest;
         }
 
+        /* ---------------------------------------------------------------- *
+         * Extraction
+         * ---------------------------------------------------------------- */
+
+        readonly List<string> _extracted = new List<string>();
+
+        /// <summary>Players who have left the field successfully, in order.</summary>
+        public IReadOnlyList<string> Extracted => _extracted;
+
+        /// <summary>
+        /// Custody of the mission ends when everyone still standing has walked
+        /// out. False while nobody has extracted at all — an empty world that
+        /// nobody ever left is not a success.
+        /// </summary>
+        public bool MissionComplete => _players.Count == 0 && _extracted.Count > 0;
+
+        public static bool InExtractionZone(Vector3 position)
+        {
+            float dx = position.X - SimConfig.ExtractionX;
+            float dz = position.Z - SimConfig.ExtractionZ;
+            return dx * dx + dz * dz <= SimConfig.ExtractionRadius * SimConfig.ExtractionRadius;
+        }
+
+        /// <summary>
+        /// Leaves the field, if the player is actually standing in the zone.
+        ///
+        /// Position is the server's, as always. Extraction drops a carried
+        /// crate rather than taking it along — hauling the payload out is
+        /// Transfer, a later and separate phase (GDD 6.1 G), and letting a
+        /// crate vanish into an extraction would delete a mission object.
+        /// Deployed equipment stays in the field; the debrief's equipment
+        /// stewardship line is what notices it was never recovered.
+        /// </summary>
+        public InteractResult Extract(string playerId)
+        {
+            if (!_players.TryGetValue(playerId, out var player))
+                return new InteractResult(false, "unknown player");
+
+            if (!InExtractionZone(player.Position))
+                return new InteractResult(false, "not in the extraction zone");
+
+            RemovePlayer(playerId);
+            _extracted.Add(playerId);
+            return new InteractResult(true, "extracted");
+        }
+
         public int AckFor(string id) => _ackSeq.TryGetValue(id, out int seq) ? seq : 0;
 
         public WorldSnapshot Snapshot()

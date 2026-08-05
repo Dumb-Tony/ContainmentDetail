@@ -90,6 +90,11 @@ namespace ContainmentDetail.Runtime.Net
         public CrateSnap[] Crates;
         public DeployedSnap[] Deployed;
 
+        /// <summary>Players who have left the field, in extraction order.</summary>
+        public FixedString32Bytes[] Extracted;
+
+        public bool MissionComplete;
+
         /// <summary>
         /// Arrays of custom structs are written length-first and element-wise;
         /// NGO does not do this automatically for INetworkSerializable arrays.
@@ -112,6 +117,13 @@ namespace ContainmentDetail.Runtime.Net
             serializer.SerializeValue(ref deployedCount);
             if (serializer.IsReader) Deployed = new DeployedSnap[deployedCount];
             for (int i = 0; i < deployedCount; i++) Deployed[i].NetworkSerialize(serializer);
+
+            int extractedCount = Extracted?.Length ?? 0;
+            serializer.SerializeValue(ref extractedCount);
+            if (serializer.IsReader) Extracted = new FixedString32Bytes[extractedCount];
+            for (int i = 0; i < extractedCount; i++) serializer.SerializeValue(ref Extracted[i]);
+
+            serializer.SerializeValue(ref MissionComplete);
         }
     }
 }
