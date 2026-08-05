@@ -41,7 +41,7 @@ Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
 "/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
 ```
 
-Current: **21 EditMode** (~0.1s) and **11 PlayMode** (~4.5s).
+Current: **80 EditMode** (~0.2s) and **39 PlayMode** (~18s).
 
 In the editor: **Window > General > Test Runner**.
 
@@ -115,12 +115,18 @@ workers behind, which hold the lock on their own.
 ```
 Assets/ContainmentDetail/
   Core/          asmdef, no UnityEngine — the rules
-    Sim/         WorldState, Movement, SimConfig, entities
-  Core.Tests/    asmdef, Editor-only, references Core — 21 tests
-  Runtime/       UnityEngine: WorldHost, LocalInputSource, CoreVectors
-  Runtime.Tests/ asmdef, PlayMode — 11 tests
+    Sim/         WorldState, Movement, TickService, SimConfig, entities
+    Items/       ItemDefinition, ItemCatalog, Inventory (GDD 9.2 slots)
+    Evidence/    ObservationRecord, EvidenceLedger, MotionSensorSystem
+    Net/         PredictionClient
+  Core.Tests/    asmdef, Editor-only, references Core — 80 tests
+  Runtime/       UnityEngine: hosts, view binder, input, content loading
+    Net/         NetworkedWorldHost, NetSnapshot, HeadlessPeer
+    Content/     EquipmentContent — JSON roster loader (refuses bad content)
+  Runtime.Tests/ asmdef, PlayMode — 39 tests
   Editor/        asmdef, Editor-only
     Screenshot/  headless render harness + Core<->Unity vector bridge
+    Build/       NetTestBuild — two-peer standalone builder
 ```
 
 `WorldHost` owns the authoritative `WorldState` and mirrors it into GameObjects.

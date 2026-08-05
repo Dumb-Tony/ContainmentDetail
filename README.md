@@ -7,12 +7,16 @@ bar to zero.
 
 ## Status
 
-Milestone 0 complete on the engineering side, now building in Unity 6.
+Milestone 1 in progress in Unity 6 — its exit criterion ("two players can
+deploy, place a sensor, observe synchronized data, and extract") is covered
+verb by verb; [`docs/MILESTONE_1.md`](docs/MILESTONE_1.md) tracks it honestly,
+including the one remaining stamp.
 
-**32 tests passing headless** — 21 EditMode covering the rules with no engine
-involved, 11 PlayMode covering the host that ticks them.
+**119 tests passing headless** — 80 EditMode covering the rules with no engine
+involved, 39 PlayMode covering the hosts that tick and replicate them.
 [`unity/README.md`](unity/README.md) explains how to run them and the batchmode
-discipline that makes it reliable.
+discipline that makes it reliable. Netcode is measured, not assumed:
+[`docs/NETCODE.md`](docs/NETCODE.md).
 
 ```
 GAME_BIBLE/   the design bible — the design authority

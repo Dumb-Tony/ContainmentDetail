@@ -1,0 +1,49 @@
+# Milestone 1 — status
+
+GDD Milestone 1 ("Graybox Interaction Prototype") wants first-person movement
+and interaction, inventory, tool placement, power, doors, simple injury, two
+connected players in a graybox map, and a basic tablet with evidence logging.
+Exit criterion: *"Two players can deploy, place a sensor, observe synchronized
+data, and extract."*
+
+## The exit criterion, verb by verb
+
+| Verb | Status | Proven by |
+|---|---|---|
+| Deploy (two connected players) | **Done** | Two-process socket run (see [NETCODE.md](NETCODE.md)); PlayMode host-mode suite |
+| Place a sensor | **Done** | Deploy/retrieve RPCs, server-validated; `DeployingSomethingNotCarriedIsRefused` |
+| Observe synchronized data | **Done** | Evidence ledger replicated in snapshots; `ADeployedSensorsObservationsReachTheClient` |
+| Extract | **Done** | Extraction zone + mission end; `ExtractionOverRpcEndsTheMission` |
+
+The caveat that keeps this honest: the full sentence has been proven in host
+mode (one process) and each half over a real socket, but **no two-real-peer run
+has yet deployed a sensor and watched the observation arrive on the other
+peer**. `HeadlessPeer` can script it; it has not been done. That run is the
+remaining stamp on the criterion.
+
+## Systems in place
+
+- **Inventory** (GDD 9.2 slot layout), server-granted kit, broadcast per player
+- **Deployables** — place/retrieve, range-validated, ownership-free (GDD 11.7),
+  surviving owner disconnect
+- **Evidence seed** — motion sensors with arming/hysteresis/rearm, episode-pair
+  records, append-only ledger, server-only provenance, observations on the wire
+  (design ran through a three-perspective panel + judge; see the commit
+  message of `0f85a0c` for the load-bearing decisions)
+- **Extraction** — zone, per-player leave, mission completion, order remembered
+- **Equipment content as JSON** (GDD 20.6) with a refusing loader and a parity
+  gate against the compiled-in fallback
+
+## Milestone goals not started
+
+- **First-person movement.** Everything is still the top-down graybox binder.
+- **Doors and power** — infrastructure nodes (GDD 14.5).
+- **Simple injury** (GDD 9.3).
+- **A graybox map** beyond the flat arena.
+- **The field tablet UI** — `NetworkedWorldHost.Observations` is the data it
+  will read; nothing renders it yet.
+
+## Test totals
+
+80 EditMode + 39 PlayMode = **119 tests**, all headless, all green as of
+`0f85a0c`.
