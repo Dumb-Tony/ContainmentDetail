@@ -138,6 +138,18 @@ namespace ContainmentDetail.Runtime.Net
                 yield return new WaitForSeconds(1.5f);
                 _host.RequestInteract();
                 yield return new WaitForSeconds(1.5f);
+
+                // The Milestone 1 stamp: deploy a sensor over the real socket,
+                // hold still through its arming window, move inside its radius,
+                // stop — and expect the episode back through snapshots.
+                _host.RequestDeploy("motion-sensor");
+                yield return new WaitForSeconds(2.5f);
+                Log($"sensor deployed; observations so far={_host.Observations.Count} (should be 0 - arming)");
+
+                _host.MoveIntent = new Vector2(0f, 1f);
+                yield return new WaitForSeconds(0.7f);
+                _host.MoveIntent = Vector2.zero;
+                yield return new WaitForSeconds(1.5f);
             }
 
             float deadline = Time.realtimeSinceStartup + _seconds;
@@ -165,6 +177,8 @@ namespace ContainmentDetail.Runtime.Net
 
                 foreach (var crate in snapshot.Crates)
                     Log($"RESULT crate id={crate.Id} held={(crate.HeldBy ?? "none")}");
+
+                Log($"RESULT evidence={world.Evidence.Count}");
                 return;
             }
 
@@ -191,6 +205,12 @@ namespace ContainmentDetail.Runtime.Net
             // peakLead is how far ahead of the server's last word the player was
             // drawn while moving — with no prediction it would be zero, and it
             // should scale with speed times round-trip time.
+            Log($"RESULT observations={_host.Observations.Count}");
+            foreach (var observation in _host.Observations)
+                Log($"RESULT observation seq={observation.Seq} kind={observation.Kind} " +
+                    $"source={observation.SourceId} channel={observation.ChannelId} " +
+                    $"duration={observation.DurationTicks}");
+
             Log($"RESULT moving peakLead={_peakLead:F3}m " +
                 $"peakCorrection={_peakCorrection:F4}m peakPending={_peakPending}");
         }

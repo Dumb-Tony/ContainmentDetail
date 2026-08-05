@@ -15,11 +15,20 @@ data, and extract."*
 | Observe synchronized data | **Done** | Evidence ledger replicated in snapshots; `ADeployedSensorsObservationsReachTheClient` |
 | Extract | **Done** | Extraction zone + mission end; `ExtractionOverRpcEndsTheMission` |
 
-The caveat that keeps this honest: the full sentence has been proven in host
-mode (one process) and each half over a real socket, but **no two-real-peer run
-has yet deployed a sensor and watched the observation arrive on the other
-peer**. `HeadlessPeer` can script it; it has not been done. That run is the
-remaining stamp on the criterion.
+**Stamped over a real socket.** Two processes, real UDP: the client deployed a
+sensor by RPC, held still through the arming window (zero observations
+arrived, as they should), moved for 0.7 s, and received the episode back
+through snapshots:
+
+```
+RESULT observations=2
+  seq=1 MotionStarted source=deployed-1 channel=motion duration=0
+  seq=2 MotionEnded   source=deployed-1 channel=motion duration=20
+```
+
+Duration 20 ticks is 0.67 s at 30 Hz — the scripted movement was 0.7 s. The
+observation can only originate in the server's simulation, so the arithmetic
+agreeing across the wire is the criterion demonstrated end to end.
 
 ## Systems in place
 
