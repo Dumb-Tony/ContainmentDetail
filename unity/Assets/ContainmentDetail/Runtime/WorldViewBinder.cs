@@ -21,6 +21,9 @@ namespace ContainmentDetail.Runtime
         static readonly Color CrateColour = new Color(0.85f, 0.64f, 0.24f);
         static readonly Color CrateHeldColour = new Color(0.90f, 0.76f, 0.48f);
 
+        /// <summary>Cyan, per GDD 18.5: cyan marks an instrument or data source.</summary>
+        static readonly Color DeployedColour = new Color(0.36f, 0.86f, 0.92f);
+
         readonly Transform _root;
         readonly Dictionary<string, Transform> _views = new Dictionary<string, Transform>();
 
@@ -44,6 +47,18 @@ namespace ContainmentDetail.Runtime
             var view = ViewFor(id, PrimitiveType.Cube,
                 Vector3.one * 0.5f, held ? CrateHeldColour : CrateColour);
             view.position = position;
+        }
+
+        /// <summary>
+        /// A placed instrument. Small cylinder rather than a cube so it cannot
+        /// be mistaken for a crate in the graybox — silhouette is doing the
+        /// work that a model will do later.
+        /// </summary>
+        public void SyncDeployed(string id, Vector3 position)
+        {
+            var view = ViewFor(id, PrimitiveType.Cylinder,
+                new Vector3(0.25f, 0.3f, 0.25f), DeployedColour);
+            view.position = position + Vector3.up * 0.3f;
         }
 
         /// <summary>Drops views for entities no longer present, e.g. a departed player.</summary>

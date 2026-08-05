@@ -248,6 +248,64 @@ namespace ContainmentDetail.Runtime.Tests
         }
 
         [UnityTest]
+        public IEnumerator StartingKitArrivesInTheFirstSnapshots()
+        {
+            yield return WaitForServerTicks(6);
+
+            Assert.That(_host.LocalInventory, Contains.Item("motion-sensor"),
+                "the server-granted kit never reached the client");
+            Assert.That(_host.LocalInventory, Contains.Item("remote-camera"));
+        }
+
+        [UnityTest]
+        public IEnumerator DeployOverRpcPlacesTheItemAndUpdatesInventory()
+        {
+            yield return WaitForServerTicks(4);
+
+            _host.RequestDeploy("motion-sensor");
+            yield return WaitForServerTicks(6);
+
+            Assert.That(_host.ServerWorld.Deployed, Has.Count.EqualTo(1),
+                "the deploy RPC never reached the simulation");
+            Assert.That(_host.LocalInventory, Does.Not.Contain("motion-sensor"),
+                "the snapshot still shows the deployed item as carried");
+
+            var view = _host.GetComponentsInChildren<Transform>()
+                .FirstOrDefault(t => t.name.StartsWith("deployed-"));
+            Assert.That(view, Is.Not.Null, "no view for the deployed item");
+        }
+
+        [UnityTest]
+        public IEnumerator DeployingSomethingNotCarriedIsRefused()
+        {
+            yield return WaitForServerTicks(4);
+
+            LogAssert.Expect(LogType.Log, "[net] interact refused: not carrying that");
+            _host.RequestDeploy("floodlight-tripod");
+            yield return WaitForServerTicks(4);
+
+            Assert.That(_host.ServerWorld.Deployed, Is.Empty,
+                "a claim about carrying something became a deployment");
+        }
+
+        [UnityTest]
+        public IEnumerator RetrieveNearestBringsTheItemBack()
+        {
+            yield return WaitForServerTicks(4);
+
+            _host.RequestDeploy("motion-sensor");
+            yield return WaitForServerTicks(4);
+            Assert.That(_host.ServerWorld.Deployed, Has.Count.EqualTo(1));
+
+            _host.RequestRetrieveNearest();
+            yield return WaitForServerTicks(6);
+
+            Assert.That(_host.ServerWorld.Deployed, Is.Empty, "retrieve never landed");
+            Assert.That(_host.LocalInventory, Contains.Item("motion-sensor"),
+                "the retrieved item never reappeared in the snapshot inventory");
+        }
+
+        [UnityTest]
         public IEnumerator GrabSucceedsAfterWalkingIntoRange()
         {
             yield return WaitForServerTicks(2);

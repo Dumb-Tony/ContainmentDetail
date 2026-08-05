@@ -44,6 +44,11 @@ namespace ContainmentDetail.Runtime
             _tick = new TickService();
             World.AddPlayer(LocalPlayerId, "operative");
 
+            // Same fixed starting kit the networked host grants, so the two
+            // hosts stay behaviourally interchangeable until loadouts exist.
+            World.GiveItem(LocalPlayerId, ContainmentDetail.Core.Items.ItemCatalog.MotionSensor);
+            World.GiveItem(LocalPlayerId, ContainmentDetail.Core.Items.ItemCatalog.RemoteCamera);
+
             if (viewRoot == null)
             {
                 var root = new GameObject("Views");
@@ -88,6 +93,25 @@ namespace ContainmentDetail.Runtime
             return result;
         }
 
+        /// <summary>Places a carried item. Same validation path as the networked host.</summary>
+        public InteractResult Deploy(string itemId)
+        {
+            var result = World.Deploy(LocalPlayerId, itemId);
+            if (!result.Ok) Debug.Log($"[world] deploy refused: {result.Reason}");
+            return result;
+        }
+
+        /// <summary>Picks up the nearest deployed item, if any is in reach.</summary>
+        public InteractResult RetrieveNearest()
+        {
+            var nearest = World.NearestDeployed(LocalPlayerId);
+            var result = nearest == null
+                ? new InteractResult(false, "nothing in reach")
+                : World.Retrieve(LocalPlayerId, nearest.Id);
+            if (!result.Ok) Debug.Log($"[world] retrieve refused: {result.Reason}");
+            return result;
+        }
+
         void SyncViews()
         {
             var snapshot = World.Snapshot();
@@ -97,6 +121,10 @@ namespace ContainmentDetail.Runtime
 
             foreach (var crate in snapshot.Crates)
                 _views.SyncCrate(crate.Id, crate.Position.ToUnity(), crate.HeldBy != null);
+
+            if (snapshot.Deployed != null)
+                foreach (var item in snapshot.Deployed)
+                    _views.SyncDeployed(item.Id, item.Position.ToUnity());
         }
     }
 }

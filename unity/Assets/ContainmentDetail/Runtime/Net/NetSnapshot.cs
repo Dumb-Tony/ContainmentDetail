@@ -32,6 +32,14 @@ namespace ContainmentDetail.Runtime.Net
         /// </summary>
         public int AckSeq;
 
+        /// <summary>
+        /// Item ids this player carries. Broadcast to everyone rather than
+        /// targeted, because GDD 11.2 builds teamwork on knowing what the squad
+        /// is carrying — "no remote observation" is a warning about the team's
+        /// kit, not one player's.
+        /// </summary>
+        public FixedString32Bytes[] Inventory;
+
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
             serializer.SerializeValue(ref Id);
@@ -39,6 +47,25 @@ namespace ContainmentDetail.Runtime.Net
             serializer.SerializeValue(ref Yaw);
             serializer.SerializeValue(ref Carrying);
             serializer.SerializeValue(ref AckSeq);
+
+            int itemCount = Inventory?.Length ?? 0;
+            serializer.SerializeValue(ref itemCount);
+            if (serializer.IsReader) Inventory = new FixedString32Bytes[itemCount];
+            for (int i = 0; i < itemCount; i++) serializer.SerializeValue(ref Inventory[i]);
+        }
+    }
+
+    public struct DeployedSnap : INetworkSerializable
+    {
+        public FixedString32Bytes Id;
+        public FixedString32Bytes DefinitionId;
+        public Vector3 Position;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref Id);
+            serializer.SerializeValue(ref DefinitionId);
+            serializer.SerializeValue(ref Position);
         }
     }
 
@@ -61,6 +88,7 @@ namespace ContainmentDetail.Runtime.Net
         public int Tick;
         public PlayerSnap[] Players;
         public CrateSnap[] Crates;
+        public DeployedSnap[] Deployed;
 
         /// <summary>
         /// Arrays of custom structs are written length-first and element-wise;
@@ -79,6 +107,11 @@ namespace ContainmentDetail.Runtime.Net
             serializer.SerializeValue(ref crateCount);
             if (serializer.IsReader) Crates = new CrateSnap[crateCount];
             for (int i = 0; i < crateCount; i++) Crates[i].NetworkSerialize(serializer);
+
+            int deployedCount = Deployed?.Length ?? 0;
+            serializer.SerializeValue(ref deployedCount);
+            if (serializer.IsReader) Deployed = new DeployedSnap[deployedCount];
+            for (int i = 0; i < deployedCount; i++) Deployed[i].NetworkSerialize(serializer);
         }
     }
 }

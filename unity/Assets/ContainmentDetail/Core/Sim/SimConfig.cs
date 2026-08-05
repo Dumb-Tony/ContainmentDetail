@@ -36,5 +36,14 @@ namespace ContainmentDetail.Core.Sim
         /// save up a burst by going quiet and then flooding.
         /// </summary>
         public const int MaxQueuedInputs = 10;
+
+        /// <summary>
+        /// Extraction zone: a circle in the arena's south-west corner. Placed
+        /// away from the spawn and the crates so extracting is a deliberate
+        /// walk, not something that happens by standing around.
+        /// </summary>
+        public const float ExtractionX = -9f;
+        public const float ExtractionZ = -9f;
+        public const float ExtractionRadius = 2.5f;
     }
 }

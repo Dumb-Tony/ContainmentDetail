@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ContainmentDetail.Core.Items;
 using ContainmentDetail.Core.Net;
 using ContainmentDetail.Core.Sim;
 using Unity.Netcode;
@@ -110,7 +111,15 @@ namespace ContainmentDetail.Runtime.Net
         void AddPlayer(ulong clientId)
         {
             string id = PlayerIdFor(clientId);
-            if (!_world.HasPlayer(id)) _world.AddPlayer(id, id);
+            if (_world.HasPlayer(id)) return;
+
+            _world.AddPlayer(id, id);
+
+            // A fixed starting kit until loadout selection exists (GDD phase B).
+            // Granted server-side on join — the client is never asked what it
+            // owns, for the same reason it is never asked where it is.
+            _world.GiveItem(id, ItemCatalog.MotionSensor);
+            _world.GiveItem(id, ItemCatalog.RemoteCamera);
         }
 
         void RemovePlayer(ulong clientId) => _world?.RemovePlayer(PlayerIdFor(clientId));
@@ -146,6 +155,15 @@ namespace ContainmentDetail.Runtime.Net
             for (int i = 0; i < players.Length; i++)
             {
                 var p = snapshot.Players[i];
+
+                Unity.Collections.FixedString32Bytes[] carried = null;
+                if (snapshot.Inventories != null &&
+                    snapshot.Inventories.TryGetValue(p.Id, out var items))
+                {
+                    carried = new Unity.Collections.FixedString32Bytes[items.Count];
+                    for (int j = 0; j < items.Count; j++) carried[j] = items[j];
+                }
+
                 players[i] = new PlayerSnap
                 {
                     Id = p.Id,
@@ -153,6 +171,7 @@ namespace ContainmentDetail.Runtime.Net
                     Yaw = p.Yaw,
                     Carrying = p.Carrying ?? string.Empty,
                     AckSeq = _world.AckFor(p.Id),
+                    Inventory = carried,
                 };
             }
 
@@ -168,11 +187,24 @@ namespace ContainmentDetail.Runtime.Net
                 };
             }
 
+            var deployed = new DeployedSnap[snapshot.Deployed?.Count ?? 0];
+            for (int i = 0; i < deployed.Length; i++)
+            {
+                var d = snapshot.Deployed[i];
+                deployed[i] = new DeployedSnap
+                {
+                    Id = d.Id,
+                    DefinitionId = d.DefinitionId,
+                    Position = new Vector3(d.Position.X, d.Position.Y, d.Position.Z),
+                };
+            }
+
             var payload = new WorldSnapshotPayload
             {
                 Tick = snapshot.Tick,
                 Players = players,
                 Crates = crates,
+                Deployed = deployed,
             };
 
             // A host is also a client; apply locally rather than round-tripping.
@@ -236,6 +268,21 @@ namespace ContainmentDetail.Runtime.Net
         /// <summary>Requests a grab or release. The server decides whether it happens.</summary>
         public void RequestInteract() => InteractRpc();
 
+        /// <summary>Requests placing a carried item into the world.</summary>
+        public void RequestDeploy(string itemId) => DeployRpc(itemId ?? string.Empty);
+
+        /// <summary>Requests picking up the nearest deployed item.</summary>
+        public void RequestRetrieveNearest() => RetrieveNearestRpc();
+
+        /// <summary>
+        /// The local player's carried items, from the last snapshot. Empty until
+        /// one arrives — the client's knowledge of its own kit is served to it,
+        /// never asserted by it.
+        /// </summary>
+        public IReadOnlyList<string> LocalInventory => _localInventory;
+
+        readonly List<string> _localInventory = new List<string>();
+
         /* ---------------------------------------------------------------- *
          * RPCs — the trust boundary
          * ---------------------------------------------------------------- */
@@ -270,6 +317,41 @@ namespace ContainmentDetail.Runtime.Net
                     RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
         }
 
+        /// <summary>
+        /// The item id is the one claim a client is allowed to make here, and
+        /// Core re-checks it against what the player actually carries. Identity
+        /// still comes from SenderClientId, never the payload.
+        /// </summary>
+        [Rpc(SendTo.Server)]
+        void DeployRpc(string itemId, RpcParams rpcParams = default)
+        {
+            var result = _world.Deploy(PlayerIdFor(rpcParams.Receive.SenderClientId), itemId);
+            if (!result.Ok)
+                InteractRefusedRpc(result.Reason,
+                    RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+        }
+
+        /// <summary>
+        /// "Nearest" is resolved server-side rather than letting the client name
+        /// a deployment id — the client's idea of what is nearby is one
+        /// snapshot stale, and an id it should not know about is not a request
+        /// it should be able to make.
+        /// </summary>
+        [Rpc(SendTo.Server)]
+        void RetrieveNearestRpc(RpcParams rpcParams = default)
+        {
+            string playerId = PlayerIdFor(rpcParams.Receive.SenderClientId);
+            var nearest = _world.NearestDeployed(playerId);
+
+            var result = nearest == null
+                ? new InteractResult(false, "nothing in reach")
+                : _world.Retrieve(playerId, nearest.Id);
+
+            if (!result.Ok)
+                InteractRefusedRpc(result.Reason,
+                    RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+        }
+
         [Rpc(SendTo.SpecifiedInParams)]
         void InteractRefusedRpc(string reason, RpcParams rpcParams = default) =>
             Debug.Log($"[net] interact refused: {reason}");
@@ -291,6 +373,16 @@ namespace ContainmentDetail.Runtime.Net
                 {
                     string id = p.Id.ToString();
                     live.Add(id);
+
+                    // The client's knowledge of its own kit comes from the
+                    // server, not from tracking its own requests — a refused
+                    // deploy therefore corrects itself on the next snapshot.
+                    if (id == localId)
+                    {
+                        _localInventory.Clear();
+                        if (p.Inventory != null)
+                            foreach (var item in p.Inventory) _localInventory.Add(item.ToString());
+                    }
 
                     // Remote players are drawn where the server says. Only the
                     // local player is predicted — guessing at other people's
@@ -324,6 +416,14 @@ namespace ContainmentDetail.Runtime.Net
                     string id = c.Id.ToString();
                     live.Add(id);
                     _views.SyncCrate(id, c.Position, c.Held);
+                }
+
+            if (payload.Deployed != null)
+                foreach (var d in payload.Deployed)
+                {
+                    string id = d.Id.ToString();
+                    live.Add(id);
+                    _views.SyncDeployed(id, d.Position);
                 }
 
             _views.Retain(live);
