@@ -1,7 +1,12 @@
 {
   "name": "ContainmentDetail.Editor",
   "rootNamespace": "ContainmentDetail.EditorTools",
-  "references": ["ContainmentDetail.Core"],
+  "references": [
+    "ContainmentDetail.Core",
+    "ContainmentDetail.Runtime",
+    "Unity.Netcode.Runtime",
+    "Unity.Networking.Transport"
+  ],
   "includePlatforms": ["Editor"],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

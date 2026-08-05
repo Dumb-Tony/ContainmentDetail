@@ -164,18 +164,67 @@ A third, smaller: the local view updated only when a snapshot arrived, so it
 showed local movement at the 15Hz wire rate. That is most of the benefit of
 predicting thrown away. It now redraws every client tick.
 
+### Two real peers, over a real socket
+
+`Runtime/Net/HeadlessPeer.cs` and `Editor/Build/NetTestBuild.cs` build a
+standalone player and run it twice — server and client, separate processes,
+real UDP over loopback.
+
+```
+CLIENT  arrived at 2.21,1.48 (0.95m from crate-1)
+        connected=True  lastTick=586  inputs=406
+        predicted=2.213,1.476   confirmed=2.213,1.476
+        pending=2  lastCorrection=0.0000  driftFromConfirmed=0.0000
+```
+
+Proven that host mode and the harness could not: input crosses a real socket and
+moves the server's authoritative world, snapshots come back, the Core player id
+is derived from the connection, and prediction agrees with the server exactly
+with pending inputs bounded at 2.
+
+```bash
+Unity.exe -batchmode -quit -projectPath . -executeMethod ContainmentDetail.EditorTools.NetTestBuild.Build
+Build/NetPeer/ContainmentDetail.exe -batchmode -nographics -logFile s.log -mode server -port 7777 -seconds 45
+Build/NetPeer/ContainmentDetail.exe -batchmode -nographics -logFile c.log -mode client -port 7777 -seconds 8
+```
+
+The server must outlive the client. When it does not, acks stop, the client
+free-runs, and its numbers look catastrophic while nothing is actually wrong.
+
+Three things this cost, worth knowing before repeating it:
+
+- **`StandaloneBuildSubtarget.Server` needs the Dedicated Server Hub module.**
+  Not installed here, and not worth installing — an ordinary Player build
+  launched with `-batchmode -nographics` is headless enough.
+- **`EnableSceneManagement` must be on.** The world host is a scene
+  `NetworkObject`; with scene management off the client never synchronises it,
+  NGO tries to resolve it as a prefab, and every RPC afterwards throws
+  "NetworkBehaviour must be spawned".
+- **Walk by distance, not by duration.** A timed walk covered 25m against a
+  3.6m target and parked the player in a corner clamped on both axes.
+
 ### Still not covered
 
-- **Two genuinely separate peers.** Host mode is one process; the latency
-  harness is a model, not a socket. Neither exercises the real transport, and
-  host mode is zero-RTT so prediction has nothing to correct there.
+- **Prediction actually correcting anything.** This is the honest limit.
+  Loopback RTT is ~0, so `lastCorrection=0.0000` means prediction had no work to
+  do — the same blind spot host mode has. The algorithm is exercised under load
+  only by the `SimulatedLink` tests, which are a model of a network rather than
+  one.
+- **Artificial latency in a build.** `UnityTransport.SetDebugSimulatorParameters`
+  is obsolete in NGO 2.x and, by its own deprecation message, "has no effect".
+  Calling it would produce numbers that were silently fake, so the call was
+  removed rather than left in. Real conditioning now needs
+  `com.unity.multiplayer.tools`' Network Simulator, or an OS-level tool such as
+  Clumsy.
 - **Bandwidth.** Snapshots are full state with no delta encoding. Right order —
   measure first — but nothing has measured it.
 
 ### Next
 
-Two real clients over a real transport. It is the first thing neither test layer
-covers, and the only way to see prediction actually correcting something.
+Add `com.unity.multiplayer.tools` and drive its Network Simulator from
+`HeadlessPeer`. That is the one remaining way to watch prediction correct a real
+socket rather than a simulated one, and it is the last claim in this document
+resting on a model instead of a measurement.
 
 ---
 
