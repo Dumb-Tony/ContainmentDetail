@@ -65,6 +65,14 @@ namespace ContainmentDetail.Core.Evidence
         }
 
         /// <summary>
+        /// Forgets a departed player's last position immediately. Without this,
+        /// a player removed and re-added under the same id would be compared
+        /// against their pre-departure position — one tick of fabricated
+        /// displacement, and a phantom record in an append-only archive.
+        /// </summary>
+        public void ForgetPlayer(string id) => _lastPositions.Remove(id);
+
+        /// <summary>
         /// A retrieved sensor flushes its open episode before it goes — the
         /// evidence it gathered is real even if the instrument left the field.
         /// </summary>
@@ -102,15 +110,13 @@ namespace ContainmentDetail.Core.Evidence
             }
             moved.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
 
-            // Departed players stop existing rather than lingering as phantom
-            // stillness sources.
-            if (_lastPositions.Count > players.Count)
-            {
-                var stale = new List<string>();
-                foreach (var id in _lastPositions.Keys)
-                    if (!players.ContainsKey(id)) stale.Add(id);
-                foreach (var id in stale) _lastPositions.Remove(id);
-            }
+            // Belt-and-braces sweep for departed players. ForgetPlayer is the
+            // real mechanism; this runs unconditionally because a count-based
+            // guard misses the remove-one-add-one case where counts are equal.
+            var stale = new List<string>();
+            foreach (var id in _lastPositions.Keys)
+                if (!players.ContainsKey(id)) stale.Add(id);
+            foreach (var id in stale) _lastPositions.Remove(id);
 
             foreach (var sensor in _sensors)
             {

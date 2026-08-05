@@ -123,16 +123,31 @@ namespace ContainmentDetail.Runtime
         void SyncViews()
         {
             var snapshot = World.Snapshot();
+            var live = new HashSet<string>();
 
             foreach (var player in snapshot.Players)
+            {
+                live.Add(player.Id);
                 _views.SyncPlayer(player.Id, player.Position.ToUnity(), player.Yaw);
+            }
 
             foreach (var crate in snapshot.Crates)
+            {
+                live.Add(crate.Id);
                 _views.SyncCrate(crate.Id, crate.Position.ToUnity(), crate.HeldBy != null);
+            }
 
             if (snapshot.Deployed != null)
                 foreach (var item in snapshot.Deployed)
+                {
+                    live.Add(item.Id);
                     _views.SyncDeployed(item.Id, item.Position.ToUnity());
+                }
+
+            // Mirrors NetworkedWorldHost: an entity that left the simulation
+            // must take its GameObject with it, or a retrieved sensor haunts
+            // the scene forever.
+            _views.Retain(live);
         }
     }
 }

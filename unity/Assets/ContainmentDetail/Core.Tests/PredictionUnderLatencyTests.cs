@@ -240,6 +240,32 @@ namespace ContainmentDetail.Core.Tests
         }
 
         [Test]
+        public void AStaleSnapshotCannotDragConfirmedBackwards()
+        {
+            // Reordering is the exact condition SimulatedLink models; this
+            // pins the direct contract: a snapshot older than one already
+            // applied must change nothing, or the local player regresses to a
+            // stale position and replays pending inputs on top of it.
+            var client = new PredictionClient();
+
+            client.RecordInput(new InputCommand(1, 0f, 1f, 0f));
+            client.RecordInput(new InputCommand(2, 0f, 1f, 0f));
+
+            client.ApplySnapshot(new Vector3(0f, 0f, 5f), ackSeq: 10);
+            var confirmedAfterNewer = client.Confirmed;
+            var predictedAfterNewer = client.Predicted;
+
+            // The older snapshot arrives late.
+            client.ApplySnapshot(new Vector3(0f, 0f, 3f), ackSeq: 7);
+
+            Assert.That(client.Confirmed, Is.EqualTo(confirmedAfterNewer),
+                "a stale snapshot overwrote a newer confirmed position");
+            Assert.That(client.Predicted, Is.EqualTo(predictedAfterNewer),
+                "a stale snapshot moved the predicted player");
+            Assert.That(client.LastAck, Is.EqualTo(10));
+        }
+
+        [Test]
         public void ResetClearsPredictionStateOnReconnect()
         {
             var rig = new Rig(latencyTicks: 4);

@@ -244,6 +244,30 @@ namespace ContainmentDetail.Core.Tests
         }
 
         [Test]
+        public void ARemovedAndReAddedPlayerDoesNotFabricatePhantomMotion()
+        {
+            // Without an explicit forget on removal, a same-id re-add is
+            // compared against the pre-departure position: one tick of
+            // fabricated displacement, one phantom record, forever.
+            var world = WorldWithSensorCarrier();
+            world.Deploy(Player, ItemCatalog.MotionSensor); // sensor at (0,0,1)
+
+            // Walk the deployer somewhere else within radius, arm, then
+            // remove them and re-add the same id back at the spawn.
+            int seq = Run(world, Player, 10, 1f, 0f, MathF.PI / 2f, 1);
+            RunStill(world, 120);
+            Assert.That(world.Evidence.Count, Is.Zero, "setup: nothing should have fired yet");
+
+            world.RemovePlayer(Player);
+            world.AddPlayer(Player, "op");
+
+            RunStill(world, 60);
+
+            Assert.That(world.Evidence.Count, Is.Zero,
+                "a reconnect fabricated motion out of a stale last-position");
+        }
+
+        [Test]
         public void IdenticalScriptsProduceIdenticalLedgers()
         {
             EvidenceLedger RunScript()

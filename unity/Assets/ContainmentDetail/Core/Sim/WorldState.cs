@@ -119,6 +119,7 @@ namespace ContainmentDetail.Core.Sim
             _inputQueues.Remove(id);
             _lastAcceptedSeq.Remove(id);
             _ackSeq.Remove(id);
+            _motionSensors.ForgetPlayer(id);
         }
 
         public bool HasPlayer(string id) => _players.ContainsKey(id);
@@ -126,6 +127,17 @@ namespace ContainmentDetail.Core.Sim
         public void SetInput(string id, InputCommand command)
         {
             if (!_inputQueues.TryGetValue(id, out var queue)) return;
+
+            // The last line of defence against non-finite input, and the one
+            // deterministic tests can actually reach — the RPC layer guards
+            // too, but a guard only reachable through a socket is a guard a
+            // refactor deletes with all tests green. One NaN yaw becomes a NaN
+            // carried-crate position, then a NaN deployed-sensor position, and
+            // then phantom records in an append-only ledger, permanently.
+            if (float.IsNaN(command.MoveX) || float.IsInfinity(command.MoveX) ||
+                float.IsNaN(command.MoveZ) || float.IsInfinity(command.MoveZ) ||
+                float.IsNaN(command.Yaw) || float.IsInfinity(command.Yaw))
+                return;
 
             // Out-of-order or replayed input is discarded. Without this a client
             // could resend an old seq and drag its own acknowledgement backwards.
@@ -381,9 +393,13 @@ namespace ContainmentDetail.Core.Sim
         /// Leaves the field, if the player is actually standing in the zone.
         ///
         /// Position is the server's, as always. Extraction drops a carried
-        /// crate rather than taking it along — hauling the payload out is
-        /// Transfer, a later and separate phase (GDD 6.1 G), and letting a
-        /// crate vanish into an extraction would delete a mission object.
+        /// crate rather than taking it along, because GDD 6.1 Phase G says
+        /// custody is not complete until the payload reaches transfer — and
+        /// transfer is not modelled yet, so a crate that vanished into an
+        /// extraction would be a mission object deleted without custody ever
+        /// being established. When the containment loop lands, extraction
+        /// while carrying the payload becomes the Transfer handoff, and
+        /// mission completion will weigh custody; today it only counts heads.
         /// Deployed equipment stays in the field; the debrief's equipment
         /// stewardship line is what notices it was never recovered.
         /// </summary>

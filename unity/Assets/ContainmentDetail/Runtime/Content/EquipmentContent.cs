@@ -74,14 +74,23 @@ namespace ContainmentDetail.Runtime.Content
         public static void Apply(string json) => ItemCatalog.ReplaceAll(Parse(json));
 
         static TEnum ParseEnum<TEnum>(string value, string itemId, string field)
-            where TEnum : struct
+            where TEnum : struct, Enum
         {
             // Case-sensitive lowercase on the wire, PascalCase in C#. An exact
             // one-step case-insensitive parse would also accept "COMPACT" and
             // "Compact", quietly blessing three spellings of every value — the
             // schema says lowercase, so only lowercase parses.
-            if (value != null && value == value.ToLowerInvariant() &&
-                Enum.TryParse(value, ignoreCase: true, out TEnum parsed))
+            //
+            // The digit check and IsDefined both matter: Enum.TryParse happily
+            // accepts numeric strings ("2" parses as the third member and "99"
+            // as an undefined value), a digit string survives the lowercase
+            // check, and JSON numbers stringify into digit strings. Enum member
+            // names cannot start with a digit, so rejecting those closes the
+            // hole without refusing any legitimate spelling.
+            if (value != null && value.Length > 0 && !char.IsDigit(value[0]) &&
+                value == value.ToLowerInvariant() &&
+                Enum.TryParse(value, ignoreCase: true, out TEnum parsed) &&
+                Enum.IsDefined(typeof(TEnum), parsed))
                 return parsed;
 
             throw new ArgumentException(

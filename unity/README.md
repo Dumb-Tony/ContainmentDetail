@@ -1,7 +1,8 @@
 # Containment Detail — Unity
 
-Unity 6 (`6000.5.4f1`). The production target; the browser prototype in `../`
-remains the proving ground for rules before they are ported here.
+Unity 6 (`6000.5.4f1`). The production target. The browser prototype that
+seeded the rules here is retired — see
+[`../docs/BROWSER_PROTOTYPE.md`](../docs/BROWSER_PROTOTYPE.md).
 
 Full rationale: [`../docs/UNITY_STRUCTURE.md`](../docs/UNITY_STRUCTURE.md).
 Why Unity at all: [`../docs/NATIVE_ENGINE.md`](../docs/NATIVE_ENGINE.md).
@@ -41,7 +42,7 @@ Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
 "/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
 ```
 
-Current: **80 EditMode** (~0.2s) and **39 PlayMode** (~18s).
+Current: **83 EditMode** (~0.7s) and **43 PlayMode** (~18s).
 
 In the editor: **Window > General > Test Runner**.
 
@@ -119,11 +120,11 @@ Assets/ContainmentDetail/
     Items/       ItemDefinition, ItemCatalog, Inventory (GDD 9.2 slots)
     Evidence/    ObservationRecord, EvidenceLedger, MotionSensorSystem
     Net/         PredictionClient
-  Core.Tests/    asmdef, Editor-only, references Core — 80 tests
+  Core.Tests/    asmdef, Editor-only, references Core — 83 tests
   Runtime/       UnityEngine: hosts, view binder, input, content loading
     Net/         NetworkedWorldHost, NetSnapshot, HeadlessPeer
     Content/     EquipmentContent — JSON roster loader (refuses bad content)
-  Runtime.Tests/ asmdef, PlayMode — 39 tests
+  Runtime.Tests/ asmdef, PlayMode — 43 tests
   Editor/        asmdef, Editor-only
     Screenshot/  headless render harness + Core<->Unity vector bridge
     Build/       NetTestBuild — two-peer standalone builder
@@ -146,9 +147,10 @@ casts.
 
 ## Ported, not reinvented
 
-`Core/Sim/WorldState.cs` is a port of `../src/server/world.ts`, whose behaviour
-is proven by 14 deterministic tests and a 12-check wire-protocol smoke test.
-The rules carried over on purpose, including the ones that were bugs first:
+`Core/Sim/WorldState.cs` began as a port of the retired browser prototype's
+`world.ts` (intact in git history at `66b79ae`), whose behaviour was proven by
+14 deterministic tests and a 12-check wire-protocol smoke test. The rules
+carried over on purpose, including the ones that were bugs first:
 
 - Inputs are **consumed, not repeated** — a client that stops sending stops
   moving. The alternative sends a backgrounded client sliding across the map.

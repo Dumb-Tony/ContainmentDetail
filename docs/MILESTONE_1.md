@@ -54,5 +54,5 @@ agreeing across the wire is the criterion demonstrated end to end.
 
 ## Test totals
 
-80 EditMode + 39 PlayMode = **119 tests**, all headless, all green as of
+83 EditMode + 43 PlayMode = **126 tests**, all headless, all green as of
 `0f85a0c`.

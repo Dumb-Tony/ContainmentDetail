@@ -70,8 +70,15 @@ namespace ContainmentDetail.Core.Net
         /// </summary>
         public void ApplySnapshot(Vector3 confirmedPosition, int ackSeq)
         {
+            // A snapshot that arrives after a newer one — the exact reordering
+            // SimulatedLink exists to model — must not drag Confirmed backwards
+            // and replay pending inputs on top of a stale position. Equal acks
+            // stay idempotent: same ack means same confirmed position under
+            // current rules, and applying it twice changes nothing.
+            if (ackSeq < LastAck) return;
+
             Confirmed = confirmedPosition;
-            if (ackSeq > LastAck) LastAck = ackSeq;
+            LastAck = ackSeq;
 
             _pending.RemoveAll(command => command.Seq <= LastAck);
 

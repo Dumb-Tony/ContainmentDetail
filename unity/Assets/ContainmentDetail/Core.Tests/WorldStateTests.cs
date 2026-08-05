@@ -185,10 +185,42 @@ namespace ContainmentDetail.Core.Tests
             for (int i = 0; i < 100; i++) world.Step(Dt);
 
             float travelled = PositionOf(world, Player).Z;
-            float cappedMax = SimConfig.PlayerSpeed * Dt * 20f;
 
-            Assert.That(travelled, Is.LessThan(cappedMax),
+            // Asserted against the actual configured cap, not a round number —
+            // the first draft allowed 20 ticks of travel against a cap of 10,
+            // so a 2x cap regression would have passed unnoticed.
+            float cappedMax = SimConfig.PlayerSpeed * Dt * (SimConfig.MaxQueuedInputs + 1);
+
+            Assert.That(travelled, Is.LessThanOrEqualTo(cappedMax),
                 "travelled further than the queue cap allows");
+        }
+
+        [Test]
+        public void NonFiniteInputIsRefusedBeforeItReachesTheSimulation()
+        {
+            // The RPC layer guards too, but this is the guard deterministic
+            // tests can reach — and one NaN yaw would cascade into NaN crate
+            // and sensor positions and phantom ledger records, permanently.
+            var world = new WorldState();
+            world.AddPlayer(Player, "op");
+
+            world.SetInput(Player, new InputCommand(1, float.NaN, 1f, 0f));
+            world.SetInput(Player, new InputCommand(2, 0f, float.PositiveInfinity, 0f));
+            world.SetInput(Player, new InputCommand(3, 0f, 1f, float.NaN));
+            world.Step(Dt);
+            world.Step(Dt);
+            world.Step(Dt);
+
+            var pos = PositionOf(world, Player);
+            Assert.That(pos.X, Is.EqualTo(0f), "non-finite input moved the player");
+            Assert.That(pos.Z, Is.EqualTo(0f), "non-finite input moved the player");
+            Assert.That(world.AckFor(Player), Is.Zero,
+                "a refused input must not be acknowledged");
+
+            // Refusal is per-command, not a poisoned connection.
+            world.SetInput(Player, new InputCommand(4, 0f, 1f, 0f));
+            world.Step(Dt);
+            Assert.That(PositionOf(world, Player).Z, Is.GreaterThan(0f));
         }
 
         // ---------------------------------------------------------------- //

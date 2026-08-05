@@ -175,6 +175,29 @@ namespace ContainmentDetail.Runtime.Tests
         }
 
         [UnityTest]
+        public IEnumerator ARetrievedItemsViewLeavesTheSceneWithIt()
+        {
+            // WorldHost must prune views like the networked host does — an
+            // entity that left the simulation takes its GameObject with it, or
+            // a retrieved sensor haunts the scene forever.
+            yield return WaitForTicks(2);
+
+            var deployed = _host.Deploy("motion-sensor");
+            Assert.That(deployed.Ok, Is.True, $"setup: deploy failed: {deployed.Reason}");
+            yield return WaitForTicks(3);
+
+            Assert.That(_hostObject.transform.Find("Views/deployed-1"), Is.Not.Null,
+                "setup: the deployed view never appeared");
+
+            var retrieved = _host.RetrieveNearest();
+            Assert.That(retrieved.Ok, Is.True, $"setup: retrieve failed: {retrieved.Reason}");
+            yield return WaitForTicks(3);
+
+            Assert.That(_hostObject.transform.Find("Views/deployed-1"), Is.Null,
+                "the retrieved item's view ghosted in the scene");
+        }
+
+        [UnityTest]
         public IEnumerator RefusesAnOutOfRangeGrab()
         {
             yield return WaitForTicks(2);

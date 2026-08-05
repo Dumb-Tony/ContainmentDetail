@@ -92,6 +92,26 @@ namespace ContainmentDetail.Runtime.Tests
         }
 
         [Test]
+        public void NumericEnumSpellingsAreRefused()
+        {
+            // Enum.TryParse accepts numeric strings — "2" would parse as the
+            // third member and "99" as an undefined value, and JSON numbers
+            // stringify into exactly these. The load gate's whole contract is
+            // refusing content that is not what the schema says.
+            Assert.Throws<ArgumentException>(() => EquipmentContent.Parse(@"{
+                ""contentRevision"": ""test"",
+                ""items"": [ { ""id"": ""bad"", ""displayName"": ""Bad"",
+                               ""bulk"": ""2"", ""role"": ""detection"" } ] }"),
+                "a numeric string parsed as an enum member");
+
+            Assert.Throws<ArgumentException>(() => EquipmentContent.Parse(@"{
+                ""contentRevision"": ""test"",
+                ""items"": [ { ""id"": ""bad"", ""displayName"": ""Bad"",
+                               ""bulk"": 99, ""role"": ""detection"" } ] }"),
+                "a JSON number parsed as an undefined enum value");
+        }
+
+        [Test]
         public void DuplicateIdsAreRefused()
         {
             Assert.Throws<ArgumentException>(() => EquipmentContent.Parse(@"{
