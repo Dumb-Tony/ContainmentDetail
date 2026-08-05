@@ -5,6 +5,7 @@
     "ContainmentDetail.Core",
     "Unity.Netcode.Runtime",
     "Unity.Networking.Transport",
+    "Unity.Multiplayer.Tools.NetworkSimulator.Runtime",
     "Unity.Collections"
   ],
   "includePlatforms": [],

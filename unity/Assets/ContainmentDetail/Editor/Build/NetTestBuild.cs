@@ -64,6 +64,10 @@ namespace ContainmentDetail.EditorTools
                 // "NetworkBehaviour must be spawned".
                 EnableSceneManagement = true,
             };
+            // The simulator hooks UnityTransport, so it lives on the same object.
+            // Only takes effect in the editor and development builds, which is
+            // why BuildPlayer sets BuildOptions.Development.
+            managerObject.AddComponent<Unity.Multiplayer.Tools.NetworkSimulator.Runtime.NetworkSimulator>();
             managerObject.AddComponent<HeadlessPeer>();
 
             var hostObject = new GameObject("NetworkedWorldHost");

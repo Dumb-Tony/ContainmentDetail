@@ -1,5 +1,6 @@
 using System.Collections;
 using ContainmentDetail.Core.Sim;
+using Unity.Multiplayer.Tools.NetworkSimulator.Runtime;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
@@ -33,6 +34,11 @@ namespace ContainmentDetail.Runtime.Net
         int _jitterMs;
         int _lossPercent;
 
+        /// <summary>Peaks sampled while the player is actually moving.</summary>
+        float _peakCorrection;
+        float _peakLead;
+        int _peakPending;
+
         void Start()
         {
             ParseArguments();
@@ -50,16 +56,35 @@ namespace ContainmentDetail.Runtime.Net
             var transport = _manager.GetComponent<UnityTransport>();
             transport.SetConnectionData("127.0.0.1", _port);
 
-            // UnityTransport.SetDebugSimulatorParameters is obsolete in NGO 2.x
-            // and, per its own deprecation message, "has no effect". Calling it
-            // would produce latency numbers that were silently fake, which is
-            // worse than having none. Artificial conditions now require the
-            // Network Simulator in com.unity.multiplayer.tools, or an OS-level
-            // conditioner such as Clumsy.
+            // Conditioning comes from com.unity.multiplayer.tools, not from
+            // UnityTransport.SetDebugSimulatorParameters — that one is obsolete
+            // in NGO 2.x and, by its own deprecation message, "has no effect".
+            //
+            // IsAvailable is logged rather than assumed. The whole reason this
+            // path exists is that the previous API silently did nothing, and a
+            // simulator that is present but inactive would reproduce exactly
+            // that failure with a different name.
             if (_latencyMs > 0 || _jitterMs > 0 || _lossPercent > 0)
-                Log($"WARN requested delay={_latencyMs}ms jitter={_jitterMs}ms " +
-                    $"loss={_lossPercent}% but the built-in simulator is a no-op; " +
-                    "this run is unconditioned loopback");
+            {
+                var simulator = _manager.GetComponent<NetworkSimulator>();
+                if (simulator == null)
+                {
+                    Log("WARN no NetworkSimulator component; this run is unconditioned");
+                }
+                else
+                {
+                    simulator.ConnectionPreset = NetworkSimulatorPreset.Create(
+                        "harness",
+                        "two-peer latency run",
+                        _latencyMs,
+                        _jitterMs,
+                        0,
+                        _lossPercent);
+
+                    Log($"simulator delay={_latencyMs}ms jitter={_jitterMs}ms " +
+                        $"loss={_lossPercent}% available={simulator.IsAvailable}");
+                }
+            }
 
             bool started = _mode == "server" ? _manager.StartServer() : _manager.StartClient();
             Log($"mode={_mode} port={_port} started={started}");
@@ -87,10 +112,20 @@ namespace ContainmentDetail.Runtime.Net
                 _host.Yaw = yaw;
                 _host.MoveIntent = new Vector2(Mathf.Sin(yaw), Mathf.Cos(yaw));
 
+                // Sampled while moving, not at the end. A settled player has
+                // nothing left to correct, so reporting only the final value
+                // measures convergence and calls it prediction — which is how
+                // an inert predictor would look identical to a working one.
                 float walkDeadline = Time.realtimeSinceStartup + 10f;
                 while (Time.realtimeSinceStartup < walkDeadline)
                 {
                     var p = _host.Prediction.Predicted;
+                    var c = _host.Prediction.Confirmed;
+
+                    _peakCorrection = Mathf.Max(_peakCorrection, _host.Prediction.LastCorrection);
+                    _peakLead = Mathf.Max(_peakLead, Movement.DistanceXZ(p, c));
+                    _peakPending = Mathf.Max(_peakPending, _host.Prediction.PendingCount);
+
                     if (Vector2.Distance(new Vector2(p.X, p.Z), target) <= 1f) break;
                     yield return null;
                 }
@@ -136,14 +171,28 @@ namespace ContainmentDetail.Runtime.Net
             var prediction = _host.Prediction;
             if (prediction == null) { Log("RESULT client has no prediction"); return; }
 
+            // Reported so a run can never be mistaken for conditioned when it
+            // was not. An inactive simulator is the exact failure that made the
+            // previous approach worthless.
+            var sim = _manager.GetComponent<NetworkSimulator>();
+            Log($"RESULT simulatorActive={(sim != null && sim.IsAvailable)} " +
+                $"preset={(sim?.ConnectionPreset?.PacketDelayMs.ToString() ?? "none")}ms");
+
             Log($"RESULT connected={_manager.IsConnectedClient} " +
                 $"lastTick={_host.LastAppliedTick} inputs={_host.LocalInputSeq}");
             Log($"RESULT predicted={prediction.Predicted.X:F3},{prediction.Predicted.Z:F3} " +
                 $"confirmed={prediction.Confirmed.X:F3},{prediction.Confirmed.Z:F3}");
 
             float drift = Movement.DistanceXZ(prediction.Predicted, prediction.Confirmed);
-            Log($"RESULT pending={prediction.PendingCount} " +
+            Log($"RESULT settled pending={prediction.PendingCount} " +
                 $"lastCorrection={prediction.LastCorrection:F4} driftFromConfirmed={drift:F4}");
+
+            // The numbers that actually say whether prediction did anything.
+            // peakLead is how far ahead of the server's last word the player was
+            // drawn while moving — with no prediction it would be zero, and it
+            // should scale with speed times round-trip time.
+            Log($"RESULT moving peakLead={_peakLead:F3}m " +
+                $"peakCorrection={_peakCorrection:F4}m peakPending={_peakPending}");
         }
 
         void ParseArguments()

@@ -203,28 +203,53 @@ Three things this cost, worth knowing before repeating it:
 - **Walk by distance, not by duration.** A timed walk covered 25m against a
   3.6m target and parked the player in a corner clamped on both axes.
 
+### Prediction measured over a real socket, under real conditioning
+
+`com.unity.multiplayer.tools@2.2.10`, driven from `HeadlessPeer` via
+`NetworkSimulatorPreset.Create`. Two runs of the same walk, one conditioned and
+one clean as a control:
+
+| | clean | 120ms delay / 30ms jitter / 5% loss |
+|---|---|---|
+| `peakLead` while moving | **0.420 m** | **2.660 m** |
+| `peakPending` | 3 | 26 |
+| settled `pending` | 2 | 16 |
+| final position | 2.213, 1.476 | 1.980, 1.320 |
+
+**`peakLead` is the measurement that settles it.** It is how far ahead of the
+server's last confirmed position the client drew the player while moving. With
+no prediction it would be zero in both columns; instead it scales 6.3x with
+round-trip time. At 4.2 m/s, 2.66m is roughly 630ms of buffered movement, and
+the clean run's 0.42m is roughly 100ms — one snapshot interval plus a tick.
+Both are what the arithmetic says they should be.
+
+`peakCorrection` stays at 0.0000, and that is the correct result rather than a
+suspicious one. Client and server run the identical movement rules from
+`Core`, and `ackSeq` is a high-water mark, so a lost input is dropped from the
+replay once a later ack supersedes it instead of being fought over. The cost
+shows up as distance: the conditioned run finished **shorter** (1.98 vs 2.21).
+
+That is the same behaviour `LostInputCostsDistanceRatherThanCorrectness`
+asserts in the EditMode suite, reproduced independently over a real socket. The
+model and the measurement agree.
+
+Two notes for anyone repeating it. `NetworkSimulator.IsAvailable` reads false
+at `Start` and true once connected, so checking it too early is misleading —
+the peer logs it at report time as `simulatorActive`, deliberately, because a
+simulator that is present but inert is precisely how the old obsolete API
+failed. And peaks must be sampled *while moving*: a settled player has nothing
+left to correct, so reporting only final values measures convergence and calls
+it prediction, which is how an inert predictor would look identical to a
+working one.
+
 ### Still not covered
 
-- **Prediction actually correcting anything.** This is the honest limit.
-  Loopback RTT is ~0, so `lastCorrection=0.0000` means prediction had no work to
-  do — the same blind spot host mode has. The algorithm is exercised under load
-  only by the `SimulatedLink` tests, which are a model of a network rather than
-  one.
-- **Artificial latency in a build.** `UnityTransport.SetDebugSimulatorParameters`
-  is obsolete in NGO 2.x and, by its own deprecation message, "has no effect".
-  Calling it would produce numbers that were silently fake, so the call was
-  removed rather than left in. Real conditioning now needs
-  `com.unity.multiplayer.tools`' Network Simulator, or an OS-level tool such as
-  Clumsy.
 - **Bandwidth.** Snapshots are full state with no delta encoding. Right order —
   measure first — but nothing has measured it.
-
-### Next
-
-Add `com.unity.multiplayer.tools` and drive its Network Simulator from
-`HeadlessPeer`. That is the one remaining way to watch prediction correct a real
-socket rather than a simulated one, and it is the last claim in this document
-resting on a model instead of a measurement.
+- **More than two peers.** Everything so far is one server and one client. The
+  GDD targets 1-5, and snapshot cost grows with player count.
+- **Real networks.** Loopback with artificial conditioning is not the internet,
+  as Unity's own documentation is careful to say.
 
 ---
 
