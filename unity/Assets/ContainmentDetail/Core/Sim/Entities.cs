@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
+using ContainmentDetail.Core.Items;
 
 namespace ContainmentDetail.Core.Sim
 {
@@ -42,9 +43,20 @@ namespace ContainmentDetail.Core.Sim
         /// <summary>Radians. Facing, used to place a carried crate.</summary>
         public float Yaw;
 
-        /// <summary>Crate this player is carrying, or null.</summary>
+        /// <summary>
+        /// Crate this player is carrying, or null. Separate from
+        /// <see cref="Inventory"/> on purpose — GDD 9.2 keeps hands distinct
+        /// from carried equipment, and a crate is not something you pocket.
+        /// </summary>
         public string Carrying;
 
+        public readonly Inventory Inventory = new Inventory();
+
+        /// <summary>
+        /// Shallow for the inventory: snapshots copy its contents separately.
+        /// Callers that mutate a copied player's inventory would be mutating
+        /// the live one, which is why nothing does.
+        /// </summary>
         public PlayerState Copy() => new PlayerState
         {
             Id = Id,
@@ -52,6 +64,29 @@ namespace ContainmentDetail.Core.Sim
             Position = Position,
             Yaw = Yaw,
             Carrying = Carrying,
+        };
+    }
+
+    /// <summary>Equipment placed into the world and left there.</summary>
+    public sealed class DeployedItemState
+    {
+        /// <summary>Unique per placement, e.g. "deployed-3".</summary>
+        public string Id;
+
+        /// <summary>Which <see cref="ItemCatalog"/> entry this is.</summary>
+        public string DefinitionId;
+
+        public Vector3 Position;
+
+        /// <summary>Who placed it. Kept for the debrief's equipment stewardship line.</summary>
+        public string DeployedBy;
+
+        public DeployedItemState Copy() => new DeployedItemState
+        {
+            Id = Id,
+            DefinitionId = DefinitionId,
+            Position = Position,
+            DeployedBy = DeployedBy,
         };
     }
 
@@ -81,5 +116,9 @@ namespace ContainmentDetail.Core.Sim
         public int Tick;
         public IReadOnlyList<PlayerState> Players;
         public IReadOnlyList<CrateState> Crates;
+        public IReadOnlyList<DeployedItemState> Deployed;
+
+        /// <summary>What each player is carrying, keyed by player id.</summary>
+        public IReadOnlyDictionary<string, IReadOnlyList<string>> Inventories;
     }
 }

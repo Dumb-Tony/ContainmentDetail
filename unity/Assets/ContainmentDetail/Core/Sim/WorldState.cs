@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
+using ContainmentDetail.Core.Items;
 
 namespace ContainmentDetail.Core.Sim
 {
@@ -226,6 +227,111 @@ namespace ContainmentDetail.Core.Sim
             }
         }
 
+        /* ---------------------------------------------------------------- *
+         * Deployable equipment
+         * ---------------------------------------------------------------- */
+
+        readonly Dictionary<string, DeployedItemState> _deployed =
+            new Dictionary<string, DeployedItemState>();
+
+        int _nextDeployedId;
+
+        /// <summary>How far in front of the operative a deployed item lands.</summary>
+        const float DeployOffset = 1.0f;
+
+        public IReadOnlyDictionary<string, DeployedItemState> Deployed => _deployed;
+
+        /// <summary>Gives a player an item. Loadout selection will replace this.</summary>
+        public bool GiveItem(string playerId, string itemId) =>
+            _players.TryGetValue(playerId, out var player) && player.Inventory.TryAdd(itemId);
+
+        /// <summary>
+        /// Places a carried item into the world in front of the operative.
+        ///
+        /// Everything is checked here rather than trusted: that the player
+        /// exists, that they are actually carrying the item, and that the item
+        /// can be deployed at all. A client asking to deploy something it does
+        /// not have is not an error to apologise for, it is a claim to refuse.
+        /// </summary>
+        public InteractResult Deploy(string playerId, string itemId)
+        {
+            if (!_players.TryGetValue(playerId, out var player))
+                return new InteractResult(false, "unknown player");
+
+            if (!ItemCatalog.TryGet(itemId, out var definition))
+                return new InteractResult(false, "unknown item");
+
+            if (!definition.Deployable)
+                return new InteractResult(false, "item is not deployable");
+
+            if (!player.Inventory.Contains(itemId))
+                return new InteractResult(false, "not carrying that");
+
+            player.Inventory.Remove(itemId);
+
+            var forward = Movement.ForwardFromYaw(player.Yaw);
+            string id = $"deployed-{++_nextDeployedId}";
+
+            _deployed[id] = new DeployedItemState
+            {
+                Id = id,
+                DefinitionId = itemId,
+                Position = new Vector3(
+                    player.Position.X + forward.X * DeployOffset,
+                    0f,
+                    player.Position.Z + forward.Z * DeployOffset),
+                DeployedBy = playerId,
+            };
+
+            return new InteractResult(true, id);
+        }
+
+        /// <summary>
+        /// Picks a deployed item back up.
+        ///
+        /// Range is validated against the server's position for the player, the
+        /// same rule as grabbing a crate. Anyone may retrieve anyone's
+        /// equipment — GDD 11.7 wants mission-critical tools ownership-free so a
+        /// disconnect cannot strand them.
+        /// </summary>
+        public InteractResult Retrieve(string playerId, string deployedId)
+        {
+            if (!_players.TryGetValue(playerId, out var player))
+                return new InteractResult(false, "unknown player");
+
+            if (!_deployed.TryGetValue(deployedId ?? string.Empty, out var item))
+                return new InteractResult(false, "no such deployment");
+
+            if (Movement.DistanceXZ(player.Position, item.Position) > SimConfig.InteractRange)
+                return new InteractResult(false, "out of range");
+
+            if (!player.Inventory.CanAdd(item.DefinitionId))
+                return new InteractResult(false, "no room");
+
+            player.Inventory.TryAdd(item.DefinitionId);
+            _deployed.Remove(deployedId);
+            return new InteractResult(true, "retrieved");
+        }
+
+        /// <summary>Nearest deployed item within reach, or null.</summary>
+        public DeployedItemState NearestDeployed(string playerId)
+        {
+            if (!_players.TryGetValue(playerId, out var player)) return null;
+
+            DeployedItemState nearest = null;
+            float nearestDistance = SimConfig.InteractRange;
+
+            foreach (var item in _deployed.Values)
+            {
+                float distance = Movement.DistanceXZ(player.Position, item.Position);
+                if (distance > nearestDistance) continue;
+                nearestDistance = distance;
+                nearest = item;
+            }
+
+            return nearest;
+        }
+
         public int AckFor(string id) => _ackSeq.TryGetValue(id, out int seq) ? seq : 0;
 
         public WorldSnapshot Snapshot()
@@ -236,11 +342,23 @@ namespace ContainmentDetail.Core.Sim
             var crates = new List<CrateState>(_crates.Count);
             foreach (var crate in _crates.Values) crates.Add(crate.Copy());
 
+            var deployed = new List<DeployedItemState>(_deployed.Count);
+            foreach (var item in _deployed.Values) deployed.Add(item.Copy());
+
+            // Copied out rather than shared. PlayerState.Copy deliberately does
+            // not clone the Inventory, so handing the live one to a snapshot
+            // consumer would let it mutate the simulation from the outside.
+            var inventories = new Dictionary<string, IReadOnlyList<string>>(_players.Count);
+            foreach (var pair in _players)
+                inventories[pair.Key] = pair.Value.Inventory.Snapshot();
+
             return new WorldSnapshot
             {
                 Tick = _tick,
                 Players = players,
                 Crates = crates,
+                Deployed = deployed,
+                Inventories = inventories,
             };
         }
     }
