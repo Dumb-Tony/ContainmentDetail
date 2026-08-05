@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Linq;
 using ContainmentDetail.Core.Sim;
+using Evidence = ContainmentDetail.Core.Evidence;
 using ContainmentDetail.Runtime.Net;
 using NUnit.Framework;
 using Unity.Netcode;
@@ -303,6 +304,34 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(_host.ServerWorld.Deployed, Is.Empty, "retrieve never landed");
             Assert.That(_host.LocalInventory, Contains.Item("motion-sensor"),
                 "the retrieved item never reappeared in the snapshot inventory");
+        }
+
+        [UnityTest]
+        public IEnumerator ADeployedSensorsObservationsReachTheClient()
+        {
+            // Milestone 1's sentence, end to end: deploy a sensor, observe
+            // synchronized data. Deploy, hold still through the arming window,
+            // move within the detection radius, stop — and the episode must
+            // arrive back through the snapshot as client-visible observations.
+            yield return WaitForServerTicks(4);
+
+            _host.RequestDeploy("motion-sensor");
+            yield return WaitForServerTicks(Evidence.MotionSensorSystem.ArmingTicks + 8);
+
+            Assert.That(_host.Observations, Is.Empty,
+                "the sensor fired during its arming window, or stillness registered as motion");
+
+            _host.MoveIntent = new Vector2(0f, 1f);
+            yield return WaitForServerTicks(12);
+            _host.MoveIntent = Vector2.zero;
+            yield return WaitForServerTicks(Evidence.MotionSensorSystem.HysteresisTicks + 8);
+
+            Assert.That(_host.Observations, Is.Not.Empty, "the episode never replicated");
+            var started = _host.Observations[0];
+            Assert.That((Evidence.ObservationKind)started.Kind,
+                Is.EqualTo(Evidence.ObservationKind.MotionStarted));
+            Assert.That(started.SourceId.ToString(), Does.StartWith("deployed-"));
+            Assert.That(started.ChannelId.ToString(), Is.EqualTo("motion"));
         }
 
         [UnityTest]

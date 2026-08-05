@@ -69,6 +69,45 @@ namespace ContainmentDetail.Runtime.Net
         }
     }
 
+    /// <summary>
+    /// One observation as clients see it. Mirrors Core's ObservationRecord
+    /// minus what must never cross the wire: there is no subject field and no
+    /// authored-rule join key here, and that absence is the design — the
+    /// server-only provenance sidecar holds both, and a memory-reading client
+    /// finds nothing to read.
+    /// </summary>
+    public struct ObservationSnap : INetworkSerializable
+    {
+        public int Seq;
+        public int Tick;
+        public byte Kind;
+        public byte Type;
+        public byte Dimension;
+        public byte Reliability;
+        public byte Integrity;
+        public byte Source;
+        public FixedString32Bytes SourceId;
+        public FixedString32Bytes ChannelId;
+        public Vector3 Position;
+        public int DurationTicks;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref Seq);
+            serializer.SerializeValue(ref Tick);
+            serializer.SerializeValue(ref Kind);
+            serializer.SerializeValue(ref Type);
+            serializer.SerializeValue(ref Dimension);
+            serializer.SerializeValue(ref Reliability);
+            serializer.SerializeValue(ref Integrity);
+            serializer.SerializeValue(ref Source);
+            serializer.SerializeValue(ref SourceId);
+            serializer.SerializeValue(ref ChannelId);
+            serializer.SerializeValue(ref Position);
+            serializer.SerializeValue(ref DurationTicks);
+        }
+    }
+
     public struct CrateSnap : INetworkSerializable
     {
         public FixedString32Bytes Id;
@@ -94,6 +133,15 @@ namespace ContainmentDetail.Runtime.Net
         public FixedString32Bytes[] Extracted;
 
         public bool MissionComplete;
+
+        /// <summary>
+        /// The whole ledger, every snapshot — the full-state posture the rest
+        /// of the payload already takes. Edge-triggered emission bounds the
+        /// archive at hundreds of records per mission; when bandwidth is
+        /// measured to matter, the ledger's SnapshotSince cursor is the
+        /// pre-paid switch to deltas, with no schema change here.
+        /// </summary>
+        public ObservationSnap[] Observations;
 
         /// <summary>
         /// Arrays of custom structs are written length-first and element-wise;
@@ -124,6 +172,11 @@ namespace ContainmentDetail.Runtime.Net
             for (int i = 0; i < extractedCount; i++) serializer.SerializeValue(ref Extracted[i]);
 
             serializer.SerializeValue(ref MissionComplete);
+
+            int observationCount = Observations?.Length ?? 0;
+            serializer.SerializeValue(ref observationCount);
+            if (serializer.IsReader) Observations = new ObservationSnap[observationCount];
+            for (int i = 0; i < observationCount; i++) Observations[i].NetworkSerialize(serializer);
         }
     }
 }

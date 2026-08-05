@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
+using ContainmentDetail.Core.Evidence;
 using ContainmentDetail.Core.Items;
 
 namespace ContainmentDetail.Core.Sim
@@ -225,6 +226,10 @@ namespace ContainmentDetail.Core.Sim
                     0.6f,
                     carrier.Position.Z + forward.Z * SimConfig.CarryOffset);
             }
+
+            // Sensors observe the tick's final positions, after movement and
+            // carried-object follow have both settled.
+            _motionSensors.Step(_tick, _players, Evidence);
         }
 
         /* ---------------------------------------------------------------- *
@@ -233,6 +238,14 @@ namespace ContainmentDetail.Core.Sim
 
         readonly Dictionary<string, DeployedItemState> _deployed =
             new Dictionary<string, DeployedItemState>();
+
+        readonly MotionSensorSystem _motionSensors = new MotionSensorSystem();
+
+        /// <summary>
+        /// The authoritative observation record. Server-side systems append;
+        /// nothing else does — no client message path reaches it.
+        /// </summary>
+        public EvidenceLedger Evidence { get; } = new EvidenceLedger();
 
         int _nextDeployedId;
 
@@ -272,16 +285,21 @@ namespace ContainmentDetail.Core.Sim
             var forward = Movement.ForwardFromYaw(player.Yaw);
             string id = $"deployed-{++_nextDeployedId}";
 
+            var deployedPosition = new Vector3(
+                player.Position.X + forward.X * DeployOffset,
+                0f,
+                player.Position.Z + forward.Z * DeployOffset);
+
             _deployed[id] = new DeployedItemState
             {
                 Id = id,
                 DefinitionId = itemId,
-                Position = new Vector3(
-                    player.Position.X + forward.X * DeployOffset,
-                    0f,
-                    player.Position.Z + forward.Z * DeployOffset),
+                Position = deployedPosition,
                 DeployedBy = playerId,
             };
+
+            if (itemId == ItemCatalog.MotionSensor)
+                _motionSensors.OnDeployed(id, deployedPosition, _tick);
 
             return new InteractResult(true, id);
         }
@@ -309,6 +327,10 @@ namespace ContainmentDetail.Core.Sim
                 return new InteractResult(false, "no room");
 
             player.Inventory.TryAdd(item.DefinitionId);
+
+            if (item.DefinitionId == ItemCatalog.MotionSensor)
+                _motionSensors.OnRetrieved(deployedId, _tick, Evidence);
+
             _deployed.Remove(deployedId);
             return new InteractResult(true, "retrieved");
         }

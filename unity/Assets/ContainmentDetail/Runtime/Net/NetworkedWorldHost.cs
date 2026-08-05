@@ -202,6 +202,28 @@ namespace ContainmentDetail.Runtime.Net
             var extracted = new Unity.Collections.FixedString32Bytes[_world.Extracted.Count];
             for (int i = 0; i < extracted.Length; i++) extracted[i] = _world.Extracted[i];
 
+            var ledger = _world.Evidence.SnapshotAll();
+            var observations = new ObservationSnap[ledger.Count];
+            for (int i = 0; i < observations.Length; i++)
+            {
+                var record = ledger[i];
+                observations[i] = new ObservationSnap
+                {
+                    Seq = record.Seq,
+                    Tick = record.Tick,
+                    Kind = (byte)record.Kind,
+                    Type = (byte)record.Type,
+                    Dimension = (byte)record.Dimension,
+                    Reliability = (byte)record.Reliability,
+                    Integrity = (byte)record.Integrity,
+                    Source = (byte)record.Source,
+                    SourceId = record.SourceId,
+                    ChannelId = record.ChannelId,
+                    Position = new Vector3(record.Position.X, record.Position.Y, record.Position.Z),
+                    DurationTicks = record.DurationTicks,
+                };
+            }
+
             var payload = new WorldSnapshotPayload
             {
                 Tick = snapshot.Tick,
@@ -210,6 +232,7 @@ namespace ContainmentDetail.Runtime.Net
                 Deployed = deployed,
                 Extracted = extracted,
                 MissionComplete = _world.MissionComplete,
+                Observations = observations,
             };
 
             // A host is also a client; apply locally rather than round-tripping.
@@ -289,6 +312,14 @@ namespace ContainmentDetail.Runtime.Net
 
         /// <summary>True once the server has declared the mission over.</summary>
         public bool MissionComplete { get; private set; }
+
+        /// <summary>
+        /// The evidence log as this client knows it, from the last snapshot.
+        /// What the tablet's evidence tab will read.
+        /// </summary>
+        public IReadOnlyList<ObservationSnap> Observations => _observations;
+
+        readonly List<ObservationSnap> _observations = new List<ObservationSnap>();
 
         /// <summary>Players who have extracted, from the last snapshot.</summary>
         public IReadOnlyList<string> ExtractedPlayers => _extractedPlayers;
@@ -399,6 +430,9 @@ namespace ContainmentDetail.Runtime.Net
             _extractedPlayers.Clear();
             if (payload.Extracted != null)
                 foreach (var id in payload.Extracted) _extractedPlayers.Add(id.ToString());
+
+            _observations.Clear();
+            if (payload.Observations != null) _observations.AddRange(payload.Observations);
 
             var live = new HashSet<string>();
             string localId = LocalPlayerId;
