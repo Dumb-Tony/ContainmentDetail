@@ -64,6 +64,13 @@ namespace ContainmentDetail.EditorTools
             var world = new WorldState();
             world.AddPlayer(PlayerId, "capture");
 
+            // Same kit the hosts grant, and a sensor placed at the spawn, so a
+            // capture shows the world's current vocabulary rather than the
+            // flat arena it had in Milestone 0.
+            world.GiveItem(PlayerId, ContainmentDetail.Core.Items.ItemCatalog.MotionSensor);
+            world.GiveItem(PlayerId, ContainmentDetail.Core.Items.ItemCatalog.RemoteCamera);
+            world.Deploy(PlayerId, ContainmentDetail.Core.Items.ItemCatalog.MotionSensor);
+
             float yaw = Mathf.Atan2(3f, 2f);
             float moveX = Mathf.Sin(yaw);
             float moveZ = Mathf.Cos(yaw);
