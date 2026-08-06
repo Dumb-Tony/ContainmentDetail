@@ -49,13 +49,20 @@ namespace ContainmentDetail.Core.Sim
             float moveX,
             float moveZ,
             float deltaSeconds,
-            IReadOnlyList<Aabb> solids)
+            IReadOnlyList<Aabb> solids,
+            byte speedPct = 100)
         {
             float magnitude = MathF.Sqrt(moveX * moveX + moveZ * moveZ);
             if (magnitude <= 0f) return position;
 
+            // speedPct is the injury speed law — a server-authored quantized
+            // byte, multiplied identically here on both ends. Quantizing at
+            // the source is what makes predicted and confirmed motion
+            // bit-identical: there is no server-side float for the wire to
+            // approximate.
             float scale = (magnitude > 1f ? 1f / magnitude : 1f)
                           * SimConfig.PlayerSpeed
+                          * (speedPct * 0.01f)
                           * deltaSeconds;
 
             float nextX = Clamp(position.X + moveX * scale, -SimConfig.PlayerLimit, SimConfig.PlayerLimit);

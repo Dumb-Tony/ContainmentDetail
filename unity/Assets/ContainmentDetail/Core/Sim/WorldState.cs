@@ -123,9 +123,27 @@ namespace ContainmentDetail.Core.Sim
             _lastAcceptedSeq.Remove(id);
             _ackSeq.Remove(id);
             _motionSensors.ForgetPlayer(id);
+            _anomaly?.ForgetPlayer(id);
+
+            // Anyone kneeling over the departed stands up; the channel names
+            // a person, and the person is gone.
+            foreach (var medic in _players.Values)
+            {
+                if (medic.TreatingTargetId != id) continue;
+                medic.TreatingTargetId = null;
+                medic.TreatTicksRemaining = 0;
+            }
         }
 
         public bool HasPlayer(string id) => _players.ContainsKey(id);
+
+        /// <summary>
+        /// The live player object, or null. Server-side handle for hosts,
+        /// tests and tooling — the same standing as <see cref="Anomaly"/>;
+        /// no client message path reaches it.
+        /// </summary>
+        public PlayerState PlayerFor(string id) =>
+            _players.TryGetValue(id, out var player) ? player : null;
 
         public void SetInput(string id, InputCommand command)
         {
@@ -201,10 +219,14 @@ namespace ContainmentDetail.Core.Sim
             return new InteractResult(true, "grabbed");
         }
 
+        /// <summary>Move intent above the stillness deadzone this tick, per player.</summary>
+        readonly HashSet<string> _movedIntentThisTick = new HashSet<string>();
+
         /// <summary>Advances the simulation by one fixed step.</summary>
         public void Step(float deltaSeconds)
         {
             _tick++;
+            _movedIntentThisTick.Clear();
 
             foreach (var pair in _players)
             {
@@ -216,10 +238,17 @@ namespace ContainmentDetail.Core.Sim
 
                 player.Yaw = input.Yaw;
                 player.Position = Movement.ApplyMoveIntent(
-                    player.Position, input.MoveX, input.MoveZ, deltaSeconds, _solids);
+                    player.Position, input.MoveX, input.MoveZ, deltaSeconds, _solids,
+                    player.MoveSpeedPct);
+
+                float intentSquared = input.MoveX * input.MoveX + input.MoveZ * input.MoveZ;
+                if (intentSquared > SimConfig.TreatStillnessDeadzone * SimConfig.TreatStillnessDeadzone)
+                    _movedIntentThisTick.Add(pair.Key);
 
                 _ackSeq[pair.Key] = input.Seq;
             }
+
+            StepTreatmentChannels();
 
             // Carried crates follow their carrier. After all movement, so a
             // crate never lags a tick behind the player holding it.
@@ -243,13 +272,21 @@ namespace ContainmentDetail.Core.Sim
             }
 
             // The anomaly steps after all player-driven movement, on this
-            // tick's final heat picture.
+            // tick's final heat picture; its landed contacts become injuries
+            // immediately after, so a speed change takes effect on the NEXT
+            // tick's movement on both ends — the prediction contract's
+            // clean seam.
             if (_anomaly != null)
             {
                 RebuildHeat();
                 var deployedList = new List<DeployedItemState>(_deployed.Values);
                 deployedList.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
                 _anomaly.Step(_tick, _heat, deployedList, Pressure);
+
+                if (_anomaly.ContactsThisTick.Count > 0)
+                    HealthSystem.ApplyContacts(
+                        _tick, _anomaly.ContactsThisTick, _anomaly.Definition,
+                        _anomaly.State.Id, _players, Evidence, Pressure);
             }
 
             // Sensors observe the tick's final positions, after movement,
@@ -376,6 +413,134 @@ namespace ContainmentDetail.Core.Sim
         public EvidenceLedger Evidence { get; } = new EvidenceLedger();
 
         /* ---------------------------------------------------------------- *
+         * Treatment (GDD 9.3: stabilizes rather than erases)
+         * ---------------------------------------------------------------- */
+
+        /// <summary>
+        /// Starts a three-second kneel channel: the medic stands still beside
+        /// the target (themselves included — the 11.6 solo adaptation is the
+        /// same channel), and the kit is consumed only on completion. Every
+        /// claim is validated against server state (GDD 20.9); the client
+        /// only ever expressed an intent.
+        /// </summary>
+        public InteractResult BeginTreat(string medicId, string targetId)
+        {
+            if (!_players.TryGetValue(medicId, out var medic))
+                return new InteractResult(false, "unknown player");
+
+            if (medic.TreatingTargetId != null)
+                return new InteractResult(false, "already treating");
+
+            if (!medic.Inventory.Contains(ItemCatalog.TraumaKit))
+                return new InteractResult(false, "no trauma kit");
+
+            if (!_players.TryGetValue(targetId ?? string.Empty, out var target))
+                return new InteractResult(false, "unknown target");
+
+            if (Movement.DistanceXZ(medic.Position, target.Position) > SimConfig.InteractRange)
+                return new InteractResult(false, "out of range");
+
+            if (!HealthSystem.HasUnstabilized(target))
+                return new InteractResult(false, "nothing to stabilize");
+
+            medic.TreatingTargetId = targetId;
+            medic.TreatTicksRemaining = SimConfig.TreatChannelTicks;
+            return new InteractResult(true, "treating");
+        }
+
+        /// <summary>
+        /// Nearest OTHER player with an unstabilized condition within reach,
+        /// or null. Resolved server-side so a client never names a target id
+        /// — the RetrieveNearest reasoning, applied to people.
+        /// </summary>
+        public string NearestTreatablePlayer(string medicId)
+        {
+            if (!_players.TryGetValue(medicId, out var medic)) return null;
+
+            string nearest = null;
+            float nearestDistance = SimConfig.InteractRange;
+            foreach (var pair in _players)
+            {
+                if (pair.Key == medicId) continue;
+                if (!HealthSystem.HasUnstabilized(pair.Value)) continue;
+
+                float distance = Movement.DistanceXZ(medic.Position, pair.Value.Position);
+                if (distance > nearestDistance) continue;
+
+                // Ties broken by ordinal id, never dictionary order.
+                if (nearest != null && distance == nearestDistance &&
+                    string.CompareOrdinal(pair.Key, nearest) > 0) continue;
+
+                nearestDistance = distance;
+                nearest = pair.Key;
+            }
+
+            return nearest;
+        }
+
+        /// <summary>
+        /// Per-tick channel upkeep. Sorted ids, so two channels completing on
+        /// the same tick append to the ledger in an order that never depends
+        /// on dictionary iteration.
+        /// </summary>
+        void StepTreatmentChannels()
+        {
+            List<string> medics = null;
+            foreach (var pair in _players)
+            {
+                if (pair.Value.TreatingTargetId == null) continue;
+                medics ??= new List<string>();
+                medics.Add(pair.Key);
+            }
+            if (medics == null) return;
+            medics.Sort(string.CompareOrdinal);
+
+            foreach (var medicId in medics)
+            {
+                var medic = _players[medicId];
+                bool targetExists = _players.TryGetValue(medic.TreatingTargetId, out var target);
+
+                // A cancel costs time, never supplies: the kit survives.
+                if (_movedIntentThisTick.Contains(medicId) ||
+                    !targetExists ||
+                    Movement.DistanceXZ(medic.Position, target.Position) > SimConfig.InteractRange)
+                {
+                    medic.TreatingTargetId = null;
+                    medic.TreatTicksRemaining = 0;
+                    continue;
+                }
+
+                if (--medic.TreatTicksRemaining > 0) continue;
+
+                // Completion. A second medic finishing the same target this
+                // tick finds nothing unstabilized and keeps their kit.
+                if (HealthSystem.HasUnstabilized(target))
+                {
+                    HealthSystem.StabilizeAll(target);
+                    medic.Inventory.Remove(ItemCatalog.TraumaKit);
+
+                    Evidence.Append(
+                        new ObservationDraft(
+                            ObservationKind.TreatmentApplied,
+                            EvidenceType.Biological,
+                            EvidenceDimension.None,
+                            Reliability.Confirmed,
+                            IntegrityStatus.Intact,
+                            SourceKind.Instrument,
+                            target.Id,
+                            "treatment",
+                            target.Position,
+                            SimConfig.TreatChannelTicks),
+                        new ObservationProvenance(medicId, string.Empty),
+                        _tick);
+                }
+
+                medic.TreatingTargetId = null;
+                medic.TreatTicksRemaining = 0;
+            }
+        }
+
+        /* ---------------------------------------------------------------- *
          * The anomaly
          * ---------------------------------------------------------------- */
 
@@ -427,7 +592,8 @@ namespace ContainmentDetail.Core.Sim
             foreach (var player in _players.Values)
                 _heat.Add(new HeatSource(
                     player.Id, player.Position,
-                    SimConfig.BodyHeatC, SimConfig.BodyHeatCoreRadius, SimConfig.BodyHeatFalloffRadius));
+                    SimConfig.BodyHeatC, SimConfig.BodyHeatCoreRadius, SimConfig.BodyHeatFalloffRadius,
+                    isPlayer: true));
 
             foreach (var item in _deployed.Values)
             {
@@ -618,11 +784,19 @@ namespace ContainmentDetail.Core.Sim
             foreach (var circuit in _circuits) circuits.Add(circuit.Copy());
 
             // Copied out rather than shared. PlayerState.Copy deliberately does
-            // not clone the Inventory, so handing the live one to a snapshot
-            // consumer would let it mutate the simulation from the outside.
+            // not clone the Inventory or Conditions, so handing the live ones
+            // to a snapshot consumer would let it mutate the simulation from
+            // the outside.
             var inventories = new Dictionary<string, IReadOnlyList<string>>(_players.Count);
+            var conditions = new Dictionary<string, IReadOnlyList<ConditionState>>(_players.Count);
             foreach (var pair in _players)
+            {
                 inventories[pair.Key] = pair.Value.Inventory.Snapshot();
+
+                var copied = new List<ConditionState>(pair.Value.Conditions.Count);
+                foreach (var condition in pair.Value.Conditions) copied.Add(condition.Copy());
+                conditions[pair.Key] = copied;
+            }
 
             return new WorldSnapshot
             {
@@ -634,6 +808,7 @@ namespace ContainmentDetail.Core.Sim
                 Circuits = circuits,
                 Anomaly = _anomaly?.State.Copy(),
                 Inventories = inventories,
+                Conditions = conditions,
             };
         }
     }

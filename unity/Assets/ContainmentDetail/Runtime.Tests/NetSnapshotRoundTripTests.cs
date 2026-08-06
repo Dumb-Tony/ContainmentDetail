@@ -57,6 +57,15 @@ namespace ContainmentDetail.Runtime.Tests
                         Carrying = "crate-2",
                         AckSeq = 917,
                         Inventory = new FixedString32Bytes[] { "motion-sensor", "trauma-kit" },
+                        MoveSpeedPct = 70,
+                        HazardProximity = 2,
+                        // Kind/severity/stabilized only. ConditionSnap has no
+                        // SourceId field to leak — that is the wire contract.
+                        Conditions = new[]
+                        {
+                            new ConditionSnap { Kind = 3, Severity = 2, Stabilized = false },
+                            new ConditionSnap { Kind = 2, Severity = 3, Stabilized = true },
+                        },
                     },
                     new PlayerSnap
                     {
@@ -139,6 +148,16 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(decoded.Players[1].Inventory, Is.Empty);
             Assert.That(decoded.Players[2].Inventory, Is.Empty,
                 "null must decode as empty, not null-reference on the reader side");
+
+            Assert.That(decoded.Players[0].MoveSpeedPct, Is.EqualTo((byte)70));
+            Assert.That(decoded.Players[0].HazardProximity, Is.EqualTo((byte)2));
+            Assert.That(decoded.Players[0].Conditions, Has.Length.EqualTo(2));
+            Assert.That(decoded.Players[0].Conditions[0].Kind, Is.EqualTo((byte)3));
+            Assert.That(decoded.Players[0].Conditions[0].Severity, Is.EqualTo((byte)2));
+            Assert.That(decoded.Players[0].Conditions[0].Stabilized, Is.False);
+            Assert.That(decoded.Players[0].Conditions[1].Stabilized, Is.True);
+            Assert.That(decoded.Players[1].Conditions, Is.Empty,
+                "null conditions must decode as empty");
 
             Assert.That(decoded.Crates, Has.Length.EqualTo(1));
             Assert.That(decoded.Crates[0].Held, Is.True);

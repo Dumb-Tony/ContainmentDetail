@@ -65,6 +65,12 @@ namespace ContainmentDetail.Core.Evidence
     {
         MotionStarted,
         MotionEnded,
+
+        /// <summary>A condition landed on a player. The body is the instrument.</summary>
+        InjurySustained,
+
+        /// <summary>A treatment channel completed. Debrief data (GDD 6.1 Phase H).</summary>
+        TreatmentApplied,
     }
 
     /// <summary>

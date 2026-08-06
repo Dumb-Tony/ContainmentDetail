@@ -197,6 +197,43 @@
           "effect": { "type": "string" },
           "rangeMetres": { "type": "number", "minimum": 0 },
           "cooldownMs": { "type": "integer", "minimum": 0 },
+          "latencyToleranceMs": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Consecutive-dwell window before the capability lands, same fair-under-latency arithmetic as triggers (GDD 8.2). No exact-frame clip exists; only dwells land, and dwells read as 'it caught me'."
+          },
+          "compounding": {
+            "type": "boolean",
+            "default": false,
+            "description": "Repeat contact worsens the applied conditions one severity step instead of reapplying. 'Survivable once' is authored here."
+          },
+          "applies": {
+            "type": "array",
+            "minItems": 1,
+            "description": "What landing this capability does to a player, in GDD 9.3's condition vocabulary. A capability without applies is authored truth with no runtime system yet — it stays in the ignored set rather than half-running.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["condition", "severity"],
+              "properties": {
+                "condition": {
+                  "type": "string",
+                  "enum": [
+                    "physical-trauma",
+                    "bleeding",
+                    "mobility-injury",
+                    "exposure",
+                    "cognitive-stress",
+                    "anomaly-specific"
+                  ]
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": ["minor", "serious", "critical"]
+                }
+              }
+            }
+          },
           "counterableBy": {
             "type": "array",
             "description": "Constraint ids that block or blunt this capability. A capability with no counter needs justification at review.",

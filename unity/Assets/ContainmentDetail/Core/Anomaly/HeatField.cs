@@ -18,13 +18,22 @@ namespace ContainmentDetail.Core.Anomaly
         /// <summary>Where the contribution has fallen to ambient.</summary>
         public readonly float FalloffRadius;
 
-        public HeatSource(string id, Vector3 position, float coreC, float coreRadius, float falloffRadius)
+        /// <summary>
+        /// Whether this source is a living player — the only kind a
+        /// capability can wound. A floodlight inside chill range is a lure
+        /// doing its job, not a casualty.
+        /// </summary>
+        public readonly bool IsPlayer;
+
+        public HeatSource(string id, Vector3 position, float coreC, float coreRadius, float falloffRadius,
+            bool isPlayer = false)
         {
             Id = id;
             Position = position;
             CoreC = coreC;
             CoreRadius = coreRadius;
             FalloffRadius = falloffRadius;
+            IsPlayer = isPlayer;
         }
     }
 

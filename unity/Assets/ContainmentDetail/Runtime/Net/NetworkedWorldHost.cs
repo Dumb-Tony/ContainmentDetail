@@ -153,6 +153,30 @@ namespace ContainmentDetail.Runtime.Net
         /// </summary>
         const string AnomalyViewId = "anomaly-thermal";
 
+        /// <summary>
+        /// The coarse body-tell: 0 outside 4m of an aware/hunting anomaly,
+        /// 1-3 in thirds as it closes. Computed from server positions at
+        /// broadcast time; directionless by design, so it warns without ever
+        /// substituting for thermal coverage.
+        /// </summary>
+        static byte HazardProximityFor(
+            System.Numerics.Vector3 playerPosition,
+            ContainmentDetail.Core.Anomaly.AnomalyState anomaly)
+        {
+            if (anomaly == null) return 0;
+            if (anomaly.Kind != ContainmentDetail.Core.Anomaly.AnomalyStateKind.Active &&
+                anomaly.Kind != ContainmentDetail.Core.Anomaly.AnomalyStateKind.Hunting)
+                return 0;
+
+            float distance = ContainmentDetail.Core.Sim.Movement.DistanceXZ(
+                playerPosition, anomaly.Position);
+            float range = SimConfig.HazardProximityRangeMetres;
+            if (distance > range) return 0;
+            if (distance <= range / 3f) return 3;
+            if (distance <= range * 2f / 3f) return 2;
+            return 1;
+        }
+
         void BroadcastSnapshot()
         {
             var snapshot = _world.Snapshot();
@@ -170,6 +194,20 @@ namespace ContainmentDetail.Runtime.Net
                     for (int j = 0; j < items.Count; j++) carried[j] = items[j];
                 }
 
+                ConditionSnap[] conditions = null;
+                if (snapshot.Conditions != null &&
+                    snapshot.Conditions.TryGetValue(p.Id, out var playerConditions))
+                {
+                    conditions = new ConditionSnap[playerConditions.Count];
+                    for (int j = 0; j < playerConditions.Count; j++)
+                        conditions[j] = new ConditionSnap
+                        {
+                            Kind = (byte)playerConditions[j].Kind,
+                            Severity = (byte)playerConditions[j].Severity,
+                            Stabilized = playerConditions[j].Stabilized,
+                        };
+                }
+
                 players[i] = new PlayerSnap
                 {
                     Id = p.Id,
@@ -178,6 +216,9 @@ namespace ContainmentDetail.Runtime.Net
                     Carrying = p.Carrying ?? string.Empty,
                     AckSeq = _world.AckFor(p.Id),
                     Inventory = carried,
+                    MoveSpeedPct = p.MoveSpeedPct,
+                    HazardProximity = HazardProximityFor(p.Position, snapshot.Anomaly),
+                    Conditions = conditions,
                 };
             }
 
@@ -395,6 +436,23 @@ namespace ContainmentDetail.Runtime.Net
 
         readonly List<string> _localInventory = new List<string>();
 
+        /// <summary>The local player's conditions, from the last snapshot. The tablet's medical line.</summary>
+        public IReadOnlyList<ConditionSnap> LocalConditions => _localConditions;
+
+        readonly List<ConditionSnap> _localConditions = new List<ConditionSnap>();
+
+        /// <summary>The local player's speed law, from the last snapshot.</summary>
+        public byte LocalMoveSpeedPct { get; private set; } = 100;
+
+        /// <summary>The local player's hazard band, from the last snapshot.</summary>
+        public byte LocalHazardProximity { get; private set; }
+
+        /// <summary>Requests the three-second self-treat kneel. The server decides.</summary>
+        public void RequestTreatSelf() => TreatSelfRpc();
+
+        /// <summary>Requests treating the nearest hurt teammate. Resolved server-side.</summary>
+        public void RequestTreatNearest() => TreatNearestRpc();
+
         /* ---------------------------------------------------------------- *
          * RPCs — the trust boundary
          * ---------------------------------------------------------------- */
@@ -467,6 +525,37 @@ namespace ContainmentDetail.Runtime.Net
                     RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
         }
 
+        /// <summary>Self-treat: the 11.6 solo adaptation is the same channel, target = self.</summary>
+        [Rpc(SendTo.Server)]
+        void TreatSelfRpc(RpcParams rpcParams = default)
+        {
+            string playerId = PlayerIdFor(rpcParams.Receive.SenderClientId);
+            var result = _world.BeginTreat(playerId, playerId);
+            if (!result.Ok)
+                InteractRefusedRpc(result.Reason,
+                    RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+        }
+
+        /// <summary>
+        /// "Nearest hurt teammate" is resolved server-side — a client never
+        /// names a target id, for the same reason RetrieveNearest never
+        /// names a deployment.
+        /// </summary>
+        [Rpc(SendTo.Server)]
+        void TreatNearestRpc(RpcParams rpcParams = default)
+        {
+            string medicId = PlayerIdFor(rpcParams.Receive.SenderClientId);
+            string targetId = _world.NearestTreatablePlayer(medicId);
+
+            var result = targetId == null
+                ? new InteractResult(false, "no one in reach needs treatment")
+                : _world.BeginTreat(medicId, targetId);
+
+            if (!result.Ok)
+                InteractRefusedRpc(result.Reason,
+                    RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+        }
+
         [Rpc(SendTo.Server)]
         void ExtractRpc(RpcParams rpcParams = default)
         {
@@ -529,6 +618,11 @@ namespace ContainmentDetail.Runtime.Net
                         _localInventory.Clear();
                         if (p.Inventory != null)
                             foreach (var item in p.Inventory) _localInventory.Add(item.ToString());
+
+                        _localConditions.Clear();
+                        if (p.Conditions != null) _localConditions.AddRange(p.Conditions);
+                        LocalMoveSpeedPct = p.MoveSpeedPct;
+                        LocalHazardProximity = p.HazardProximity;
                     }
 
                     // Remote players are drawn where the server says. Only the
@@ -549,9 +643,15 @@ namespace ContainmentDetail.Runtime.Net
                         _predictionSeeded = true;
                     }
 
+                    // The snapshot that confirms the position also states the
+                    // speed law that produced it. The law is gated on the
+                    // snapshot's TICK, not its ack — an injury can land on a
+                    // tick that consumed no input.
                     _prediction.ApplySnapshot(
                         new System.Numerics.Vector3(p.Position.x, p.Position.y, p.Position.z),
-                        p.AckSeq);
+                        p.AckSeq,
+                        p.MoveSpeedPct,
+                        payload.Tick);
 
                     var predicted = _prediction.Predicted;
                     _views.SyncPlayer(id, new Vector3(predicted.X, predicted.Y, predicted.Z), p.Yaw);

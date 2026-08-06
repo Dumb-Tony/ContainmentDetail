@@ -23,7 +23,8 @@ namespace ContainmentDetail.Runtime.Tests
 
         /// <summary>A minimal valid two-state document the refusal tests mutate.</summary>
         static string Minimal(
-            string states = null, string triggers = null, string id = "test-wisp")
+            string states = null, string triggers = null, string id = "test-wisp",
+            string capabilities = null)
         {
             states ??= @"[
                 { ""id"": ""latent"", ""kind"": ""latent"" },
@@ -32,8 +33,11 @@ namespace ContainmentDetail.Runtime.Tests
                 { ""id"": ""wake"", ""from"": ""latent"", ""to"": ""aware"",
                   ""when"": { ""sense"": ""heat-within"", ""radiusMetres"": 10, ""sustainSeconds"": 2 },
                   ""pressureDelta"": 1 } ]";
+            string capabilitiesSection = capabilities == null
+                ? string.Empty
+                : $@", ""capabilities"": {capabilities}";
             return $@"{{ ""id"": ""{id}"", ""contentRevision"": ""test"",
-                        ""states"": {states}, ""triggers"": {triggers} }}";
+                        ""states"": {states}, ""triggers"": {triggers}{capabilitiesSection} }}";
         }
 
         [Test]
@@ -287,6 +291,90 @@ namespace ContainmentDetail.Runtime.Tests
                 triggers: @"[ { ""id"": ""wake"", ""from"": ""latent"", ""to"": ""aware"",
                     ""when"": { ""sense"": ""heat-within"", ""radiusMetres"": 10, ""sustainSeconds"": 2 },
                     ""pressureDelta"": 1.5 } ]")));
+        }
+
+        [Test]
+        public void TheChillContactCapabilityCompilesFromContent()
+        {
+            var definition = AnomalyContent.Parse(File.ReadAllText(RepoContentPath));
+
+            // Only capabilities with applies[] compile; drain-battery and
+            // ice-surface stay authored truth in the ignored set.
+            Assert.That(definition.Capabilities, Has.Count.EqualTo(1));
+
+            var chill = definition.Capabilities[0];
+            Assert.That(chill.Id, Is.EqualTo("chill-contact"));
+            Assert.That(chill.AvailableInStateIds, Is.EqualTo(new[] { "drawn" }));
+            Assert.That(chill.RangeMetres, Is.EqualTo(1.2f));
+            Assert.That(chill.CooldownTicks, Is.EqualTo(90), "3000ms at 30Hz");
+            Assert.That(chill.WindowTicks, Is.EqualTo(8), "250ms tolerance at 30Hz");
+            Assert.That(chill.Compounding, Is.True);
+            Assert.That(chill.Applies, Has.Count.EqualTo(2));
+            Assert.That(chill.Applies[0].Kind,
+                Is.EqualTo(ContainmentDetail.Core.Sim.ConditionKind.Exposure));
+            Assert.That(chill.Applies[0].Severity,
+                Is.EqualTo(ContainmentDetail.Core.Sim.ConditionSeverity.Serious));
+            Assert.That(chill.Applies[1].Kind,
+                Is.EqualTo(ContainmentDetail.Core.Sim.ConditionKind.MobilityInjury));
+        }
+
+        [Test]
+        public void CriticalStillOutrunsDrawn()
+        {
+            // THE ESCAPABILITY INVARIANT, content vs config: while no downed
+            // state exists, every reachable severity must leave a player
+            // faster than the hunter, or a locked-on solo operative is farmed
+            // forever with no failure state to resolve it. This test fails
+            // the build if either number drifts.
+            var definition = AnomalyContent.Parse(File.ReadAllText(RepoContentPath));
+            var drawn = definition.States.Single(s => s.Id == "drawn");
+
+            float critical = ContainmentDetail.Core.Sim.SimConfig.PlayerSpeed
+                * (ContainmentDetail.Core.Sim.SimConfig.MobilityCriticalPct * 0.01f);
+            Assert.That(critical, Is.GreaterThan(drawn.SpeedMps),
+                "a critically injured player must still outrun the drawn anomaly");
+        }
+
+        [Test]
+        public void CapabilityRefusals()
+        {
+            const string state = @"[ { ""id"": ""latent"", ""kind"": ""latent"" },
+                { ""id"": ""aware"", ""kind"": ""active"", ""speedMps"": 1.0 } ]";
+
+            Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(states: state,
+                capabilities: @"[ { ""id"": ""bite"", ""availableInStates"": [""aware""],
+                    ""rangeMetres"": 1, ""latencyToleranceMs"": 250,
+                    ""applies"": [ { ""condition"": ""tickles"", ""severity"": ""serious"" } ] } ]")),
+                "an unknown condition name must refuse");
+
+            Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(states: state,
+                capabilities: @"[ { ""id"": ""bite"", ""availableInStates"": [""enraged""],
+                    ""rangeMetres"": 1, ""latencyToleranceMs"": 250,
+                    ""applies"": [ { ""condition"": ""exposure"", ""severity"": ""serious"" } ] } ]")),
+                "an unknown state id must refuse");
+
+            Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(states: state,
+                capabilities: @"[ { ""id"": ""bite"", ""availableInStates"": [""aware""],
+                    ""rangeMetres"": 0, ""latencyToleranceMs"": 250,
+                    ""applies"": [ { ""condition"": ""exposure"", ""severity"": ""serious"" } ] } ]")),
+                "zero range must refuse");
+
+            Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(states: state,
+                capabilities: @"[ { ""id"": ""bite"", ""availableInStates"": [""aware""],
+                    ""rangeMetres"": 1,
+                    ""applies"": [ { ""condition"": ""exposure"", ""severity"": ""serious"" } ] } ]")),
+                "a capability with no window is the single-tick spike again");
+
+            Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(states: state,
+                capabilities: @"[ { ""id"": ""bite"", ""availableInStates"": [""aware""],
+                    ""rangeMetres"": 1, ""latencyToleranceMs"": 250, ""applies"": [] } ]")),
+                "an empty applies must refuse, not silently skip");
+
+            // No applies key at all: authored truth, deliberately not compiled.
+            var ignored = AnomalyContent.Parse(Minimal(states: state,
+                capabilities: @"[ { ""id"": ""hum"", ""availableInStates"": [""aware""],
+                    ""rangeMetres"": 3, ""cooldownMs"": 0 } ]"));
+            Assert.That(ignored.Capabilities, Is.Empty);
         }
 
         [Test]

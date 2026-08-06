@@ -1,6 +1,6 @@
 {
   "id": "graybox-draught",
-  "contentRevision": "0.2.0",
+  "contentRevision": "0.3.0",
   "licensingRecordId": null,
   "incidentPremise": "A maintenance crew sealed a basement plant room after reporting 'cold that moves'. Two of the three came back. The site has been without mains power for six days and the anomaly has spread as far as the stairwell.",
 
@@ -128,6 +128,12 @@
       "effect": "Rapid heat loss on contact: exposure condition plus mobility injury. Survivable once; compounding on repeat.",
       "rangeMetres": 1.2,
       "cooldownMs": 3000,
+      "latencyToleranceMs": 250,
+      "compounding": true,
+      "applies": [
+        { "condition": "exposure", "severity": "serious" },
+        { "condition": "mobility-injury", "severity": "serious" }
+      ],
       "counterableBy": ["heat-gradient", "insulated-barrier"]
     },
     {

@@ -56,14 +56,21 @@ agreeing across the wire is the criterion demonstrated end to end.
 
 - **First-person movement.** Everything is still the top-down graybox binder.
 - ~~Doors and power~~ — done: one door on one circuit, obstacle collision in Movement (axis-separated, prediction-parity tested), power gating, toggles over RPCs.
-- **Simple injury** (GDD 9.3).
+- ~~Simple injury (GDD 9.3)~~ — done: the full 9.3 condition taxonomy as
+  data; chill-contact as an authored capability (8-tick dwell window, 90-tick
+  per-victim cooldown, compounding Serious→Critical); one quantized speed
+  byte as the replicated law of motion, adopted snapshot-tick-gated by
+  prediction; a 3-second kneel treatment channel that stabilizes-not-erases
+  and consumes the trauma kit on completion only; the escapability invariant
+  (Critical 50% = 2.10 m/s > drawn 2.0 m/s) pinned by a content-vs-config
+  test. Downed (9.5) is deliberately out, with its socket reserved.
 - **A graybox map** beyond the flat arena.
 - **The field tablet UI** — `NetworkedWorldHost.Observations` is the data it
   will read; nothing renders it yet.
 
 ## Test totals
 
-110 EditMode + 67 PlayMode = **177 tests**, all headless, all green. The
+128 EditMode + 71 PlayMode = **199 tests**, all headless, all green. The
 anomaly slice survived a 21-agent adversarial review: 14 confirmed findings
 (two latent Core bugs among them), every one fixed and pinned by a test in
 the same commit.

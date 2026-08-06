@@ -87,6 +87,42 @@ namespace ContainmentDetail.Core.Sim
         public const float AnomalySpawnX = -9f;
         public const float AnomalySpawnZ = 9f;
 
+        /// <summary>
+        /// The injury speed law (GDD 9.3). Percentages of PlayerSpeed,
+        /// quantized as bytes. THE ESCAPABILITY INVARIANT: while no downed
+        /// state exists (GDD 9.5 is a later slice), every reachable severity
+        /// must leave a player faster than the drawn anomaly's 2.0 m/s — a
+        /// locked-on solo operative slower than the hunter would be farmed
+        /// every cooldown forever with no failure state to resolve it.
+        /// Critical 50% of 4.2 = 2.10 m/s: knife-edge above the hunter, and
+        /// a content-vs-config test fails the build if either number drifts.
+        /// </summary>
+        public const int HealthyPct = 100;
+        public const int MobilityMinorPct = 85;
+        public const int MobilitySeriousPct = 70;
+        public const int MobilityCriticalPct = 50;
+
+        /// <summary>Stabilizing lifts a mobility tier this much. Better, never whole.</summary>
+        public const int StabilizeRecoverPct = 15;
+
+        /// <summary>Treatment channel: three seconds of kneeling, tick-counted (GDD 20.4).</summary>
+        public const int TreatChannelTicks = 90;
+
+        /// <summary>Move intent above this cancels a treatment channel.</summary>
+        public const float TreatStillnessDeadzone = 0.1f;
+
+        /// <summary>
+        /// Range of the coarse replicated body-tell (breath fogs, cold bites)
+        /// near an aware or hunting anomaly. Directionless and 3-banded so it
+        /// keeps contact fair when thermal coverage lapses without ever
+        /// replacing the imager.
+        /// </summary>
+        public const float HazardProximityRangeMetres = 4f;
+
+        /// <summary>Incident pressure per landed contact; more when the victim is already at the clamp.</summary>
+        public const int ContactPressureDelta = 2;
+        public const int ClampedContactPressureDelta = 3;
+
         public static bool SwitchPositionFor(string circuitId, out float x, out float z)
         {
             if (circuitId == Circuit1Id)

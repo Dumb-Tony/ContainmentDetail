@@ -546,6 +546,41 @@ namespace ContainmentDetail.Runtime.Tests
         }
 
         [UnityTest]
+        public IEnumerator TreatSelfOverRpcStabilizesAndReplicates()
+        {
+            yield return WaitForServerTicks(2);
+
+            // The server hands out a kit and an injury. Client knowledge of
+            // both arrives only via snapshots.
+            var player = _host.ServerWorld.PlayerFor(LocalPlayerId);
+            _host.ServerWorld.GiveItem(LocalPlayerId, Core.Items.ItemCatalog.TraumaKit);
+            player.Conditions.Add(new Core.Sim.ConditionState
+            {
+                Kind = Core.Sim.ConditionKind.MobilityInjury,
+                Severity = Core.Sim.ConditionSeverity.Serious,
+                SourceId = "test",
+            });
+            Core.Sim.HealthSystem.Recompute(player);
+
+            yield return WaitForAnotherSnapshot();
+            Assert.That(_host.LocalMoveSpeedPct, Is.EqualTo((byte)70),
+                "the speed law never reached the client");
+            Assert.That(_host.LocalConditions, Has.Count.EqualTo(1));
+            Assert.That(_host.LocalConditions[0].Stabilized, Is.False);
+
+            _host.RequestTreatSelf();
+            yield return WaitForServerTicks(SimConfig.TreatChannelTicks + 8);
+            yield return WaitForAnotherSnapshot();
+
+            Assert.That(player.Conditions[0].Stabilized, Is.True, "the kneel never completed");
+            Assert.That(_host.LocalMoveSpeedPct, Is.EqualTo((byte)85),
+                "stabilized speed never replicated");
+            Assert.That(_host.LocalConditions[0].Stabilized, Is.True);
+            Assert.That(_host.LocalInventory, Does.Not.Contain("trauma-kit"),
+                "the consumed kit is still shown as carried");
+        }
+
+        [UnityTest]
         public IEnumerator LoadingABadAnomalyFileFailsTheLoadNotTheMission()
         {
             yield return WaitForServerTicks(2);

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ContainmentDetail.Core.Sim;
 
 namespace ContainmentDetail.Core.Anomaly
 {
@@ -101,6 +102,63 @@ namespace ContainmentDetail.Core.Anomaly
         public int PressureDelta;
     }
 
+    /// <summary>What one capability application does to a player: a condition and how badly.</summary>
+    public readonly struct ConditionApplication
+    {
+        public readonly ConditionKind Kind;
+        public readonly ConditionSeverity Severity;
+
+        public ConditionApplication(ConditionKind kind, ConditionSeverity severity)
+        {
+            Kind = kind;
+            Severity = severity;
+        }
+    }
+
+    /// <summary>
+    /// A runtime capability: what the anomaly can do to players, in which
+    /// states, at what range, how often. Compiled from authored capabilities
+    /// that carry an applies[] list; capabilities without one (drain-battery,
+    /// ice-surface) stay authored truth in the ignored set until their
+    /// systems exist.
+    /// </summary>
+    public sealed class AnomalyCapabilityDef
+    {
+        public string Id;
+
+        public IReadOnlyList<string> AvailableInStateIds;
+
+        public float RangeMetres;
+
+        /// <summary>Per-victim, never shared — one operative cannot soak for the squad.</summary>
+        public int CooldownTicks;
+
+        /// <summary>
+        /// Consecutive in-range ticks before contact lands — the trigger
+        /// arithmetic applied to harm, so no exact-frame clip exists
+        /// (GDD 8.2). Only dwells land, and dwells read as "it caught me".
+        /// </summary>
+        public int WindowTicks;
+
+        /// <summary>Repeat contact worsens one step instead of reapplying.</summary>
+        public bool Compounding;
+
+        public IReadOnlyList<ConditionApplication> Applies;
+    }
+
+    /// <summary>One landed contact, emitted by the anomaly for HealthSystem to apply.</summary>
+    public readonly struct AnomalyContact
+    {
+        public readonly string PlayerId;
+        public readonly string CapabilityId;
+
+        public AnomalyContact(string playerId, string capabilityId)
+        {
+            PlayerId = playerId;
+            CapabilityId = capabilityId;
+        }
+    }
+
     /// <summary>
     /// A validated anomaly definition. Core trusts these completely — Runtime
     /// is the only place content is parsed, and everything that can be wrong
@@ -117,6 +175,10 @@ namespace ContainmentDetail.Core.Anomaly
 
         /// <summary>Authored order — which is evaluation priority.</summary>
         public IReadOnlyList<AnomalyTriggerDef> Triggers;
+
+        /// <summary>Runtime capabilities. Empty is legal — an anomaly that only flees.</summary>
+        public IReadOnlyList<AnomalyCapabilityDef> Capabilities =
+            System.Array.Empty<AnomalyCapabilityDef>();
 
         /// <summary>
         /// Derived at load from the path-blocked-by-gradient trigger's

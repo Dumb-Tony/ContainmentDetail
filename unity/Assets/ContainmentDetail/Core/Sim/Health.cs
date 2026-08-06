@@ -1,0 +1,217 @@
+using System.Collections.Generic;
+using ContainmentDetail.Core.Anomaly;
+using ContainmentDetail.Core.Evidence;
+
+namespace ContainmentDetail.Core.Sim
+{
+    /// <summary>
+    /// GDD 9.3's condition list, verbatim and in order. All six are legal,
+    /// serializable data from day one; only MobilityInjury and Exposure have
+    /// systems behind them this slice. A future anomaly that cuts or bleeds
+    /// authors the same vocabulary with zero schema change.
+    /// </summary>
+    public enum ConditionKind : byte
+    {
+        PhysicalTrauma = 0,
+        Bleeding = 1,
+        MobilityInjury = 2,
+        Exposure = 3,
+        CognitiveStress = 4,
+        AnomalySpecific = 5,
+    }
+
+    public enum ConditionSeverity : byte
+    {
+        None = 0,
+        Minor = 1,
+        Serious = 2,
+        Critical = 3,
+    }
+
+    /// <summary>
+    /// One injury on one player. SourceId ("graybox-draught:chill-contact")
+    /// is SERVER-PRIVATE provenance — it never crosses the wire, for the same
+    /// reason AnomalySnap withholds the definition id: a memory-reading
+    /// client must not learn what hurt it from a struct.
+    /// </summary>
+    public sealed class ConditionState
+    {
+        public ConditionKind Kind;
+        public ConditionSeverity Severity;
+
+        /// <summary>Server-private provenance. Never replicated.</summary>
+        public string SourceId;
+
+        public int AppliedTick;
+
+        /// <summary>
+        /// Treatment stabilizes rather than erases (GDD 9.3): a stabilized
+        /// condition recovers partial function and persists to the debrief.
+        /// </summary>
+        public bool Stabilized;
+
+        public ConditionState Copy() => new ConditionState
+        {
+            Kind = Kind,
+            Severity = Severity,
+            SourceId = SourceId,
+            AppliedTick = AppliedTick,
+            Stabilized = Stabilized,
+        };
+    }
+
+    /// <summary>
+    /// Applies anomaly contacts to players and keeps the one replicated law
+    /// of motion — <see cref="PlayerState.MoveSpeedPct"/> — true to the
+    /// conditions that produced it. Quantized at the source: the byte the
+    /// server computes is the byte prediction replays, so no float-vs-wire
+    /// divergence can exist anywhere.
+    /// </summary>
+    public static class HealthSystem
+    {
+        /// <summary>
+        /// One contact, applied. First qualifying contact applies the
+        /// authored severity; a repeat with a compounding capability worsens
+        /// one step and clears Stabilized (survivable once is once — treated
+        /// or not, the mission's count stands); at Critical it only refreshes
+        /// the tick. Pressure rises more for a clamped hit — the squad that
+        /// keeps getting caught is the incident going wrong.
+        /// </summary>
+        public static void ApplyContacts(
+            int tick,
+            IReadOnlyList<AnomalyContact> contacts,
+            AnomalyDefinition definition,
+            string anomalyInstanceId,
+            IReadOnlyDictionary<string, PlayerState> players,
+            EvidenceLedger evidence,
+            IncidentPressure pressure)
+        {
+            for (int i = 0; i < contacts.Count; i++)
+            {
+                var contact = contacts[i];
+                if (!players.TryGetValue(contact.PlayerId, out var player)) continue;
+
+                var capability = CapabilityFor(definition, contact.CapabilityId);
+                if (capability == null) continue;
+
+                string sourceId = $"{definition.Id}:{capability.Id}";
+                bool anyWorsened = false;
+
+                foreach (var application in capability.Applies)
+                {
+                    var existing = Find(player, application.Kind, sourceId);
+                    if (existing == null)
+                    {
+                        player.Conditions.Add(new ConditionState
+                        {
+                            Kind = application.Kind,
+                            Severity = application.Severity,
+                            SourceId = sourceId,
+                            AppliedTick = tick,
+                            Stabilized = false,
+                        });
+                        anyWorsened = true;
+                    }
+                    else if (capability.Compounding && existing.Severity < ConditionSeverity.Critical)
+                    {
+                        existing.Severity += 1;
+                        existing.Stabilized = false;
+                        existing.AppliedTick = tick;
+                        anyWorsened = true;
+                    }
+                    else
+                    {
+                        // Already at the clamp (or non-compounding): the
+                        // mission remembers it happened, nothing deepens.
+                        existing.AppliedTick = tick;
+                    }
+
+                    // One record per application: the body is the instrument,
+                    // and it reports its own state, not who touched it — the
+                    // anomaly's identity lives in provenance, server-side.
+                    evidence.Append(
+                        new ObservationDraft(
+                            ObservationKind.InjurySustained,
+                            EvidenceType.Biological,
+                            EvidenceDimension.Capability,
+                            Reliability.Confirmed,
+                            IntegrityStatus.Intact,
+                            SourceKind.Instrument,
+                            player.Id,
+                            "injury",
+                            player.Position,
+                            0),
+                        new ObservationProvenance(anomalyInstanceId, capability.Id),
+                        tick);
+                }
+
+                pressure.Add(anyWorsened
+                    ? SimConfig.ContactPressureDelta
+                    : SimConfig.ClampedContactPressureDelta);
+
+                Recompute(player);
+            }
+        }
+
+        /// <summary>
+        /// The severity-to-speed law. Worst wins — min, never multiplicative,
+        /// so two Serious injuries are not worse than one Critical. A
+        /// stabilized condition recovers a flat step, capped at healthy:
+        /// better, never whole, never faster.
+        /// </summary>
+        public static void Recompute(PlayerState player)
+        {
+            int pct = SimConfig.HealthyPct;
+            foreach (var condition in player.Conditions)
+            {
+                if (condition.Kind != ConditionKind.MobilityInjury) continue;
+
+                int basePct = condition.Severity switch
+                {
+                    ConditionSeverity.Minor => SimConfig.MobilityMinorPct,
+                    ConditionSeverity.Serious => SimConfig.MobilitySeriousPct,
+                    ConditionSeverity.Critical => SimConfig.MobilityCriticalPct,
+                    _ => SimConfig.HealthyPct,
+                };
+
+                if (condition.Stabilized) basePct += SimConfig.StabilizeRecoverPct;
+                if (basePct > SimConfig.HealthyPct) basePct = SimConfig.HealthyPct;
+                if (basePct < pct) pct = basePct;
+            }
+
+            player.MoveSpeedPct = (byte)pct;
+        }
+
+        /// <summary>
+        /// Treatment completion: every condition stabilizes, none is removed.
+        /// GDD 9.3's "stabilizes rather than erases" as mechanism — the
+        /// injuries ride to extraction and the debrief reads them.
+        /// </summary>
+        public static void StabilizeAll(PlayerState player)
+        {
+            foreach (var condition in player.Conditions) condition.Stabilized = true;
+            Recompute(player);
+        }
+
+        public static bool HasUnstabilized(PlayerState player)
+        {
+            foreach (var condition in player.Conditions)
+                if (!condition.Stabilized) return true;
+            return false;
+        }
+
+        static ConditionState Find(PlayerState player, ConditionKind kind, string sourceId)
+        {
+            foreach (var condition in player.Conditions)
+                if (condition.Kind == kind && condition.SourceId == sourceId) return condition;
+            return null;
+        }
+
+        static AnomalyCapabilityDef CapabilityFor(AnomalyDefinition definition, string capabilityId)
+        {
+            for (int i = 0; i < definition.Capabilities.Count; i++)
+                if (definition.Capabilities[i].Id == capabilityId) return definition.Capabilities[i];
+            return null;
+        }
+    }
+}

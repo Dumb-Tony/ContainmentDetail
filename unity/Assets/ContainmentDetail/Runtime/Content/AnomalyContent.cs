@@ -39,6 +39,7 @@ namespace ContainmentDetail.Runtime.Content
 
             var states = ParseStates(root, id);
             var triggers = ParseTriggers(root, id, states);
+            var capabilities = ParseCapabilities(root, states);
             float gradientBlock = DeriveGradientBlock(triggers, id);
 
             // A gradient-below release authored ABOVE the fence threshold is
@@ -60,9 +61,107 @@ namespace ContainmentDetail.Runtime.Content
                 ContentRevision = revision,
                 States = states,
                 Triggers = triggers,
+                Capabilities = capabilities,
                 GradientBlockC = gradientBlock,
             };
         }
+
+        /// <summary>
+        /// Only capabilities that author an applies[] list compile into
+        /// runtime defs; the rest (drain-battery, ice-surface) stay authored
+        /// truth in the ignored set until their systems exist — a capability
+        /// that half-ran would be worse than one that visibly does not run.
+        /// </summary>
+        static List<AnomalyCapabilityDef> ParseCapabilities(JObject root, List<AnomalyStateDef> states)
+        {
+            var capabilities = new List<AnomalyCapabilityDef>();
+            if (root["capabilities"] is not JArray array) return capabilities;
+
+            var stateIds = new HashSet<string>();
+            foreach (var state in states) stateIds.Add(state.Id);
+
+            var seen = new HashSet<string>();
+            foreach (var token in array)
+            {
+                if (token["applies"] is not JArray appliesArray) continue;
+
+                string id = ContentParsing.RequireId(token["id"]?.Value<string>(), "capability");
+                if (!seen.Add(id))
+                    throw new ArgumentException($"duplicate capability id '{id}'");
+
+                if (appliesArray.Count == 0)
+                    throw new ArgumentException(
+                        $"capability '{id}' authors an empty applies — remove the key or say what it does");
+
+                var stateList = new List<string>();
+                if (token["availableInStates"] is JArray statesArray)
+                    foreach (var stateToken in statesArray)
+                    {
+                        string stateId = stateToken.Value<string>();
+                        if (stateId == null || !stateIds.Contains(stateId))
+                            throw new ArgumentException(
+                                $"capability '{id}' names unknown state '{stateId ?? "(null)"}'");
+                        stateList.Add(stateId);
+                    }
+                if (stateList.Count == 0)
+                    throw new ArgumentException($"capability '{id}' has no availableInStates");
+
+                float range = token["rangeMetres"]?.Value<float>() ?? 0f;
+                if (float.IsNaN(range) || float.IsInfinity(range) || range <= 0f)
+                    throw new ArgumentException($"capability '{id}' has invalid rangeMetres '{range}'");
+
+                int cooldownMs = ParseNonNegativeMs(token["cooldownMs"], $"capability '{id}'", "cooldownMs");
+
+                var applies = new List<ConditionApplication>(appliesArray.Count);
+                foreach (var applyToken in appliesArray)
+                    applies.Add(new ConditionApplication(
+                        ParseCondition(applyToken["condition"]?.Value<string>(), id),
+                        ParseSeverity(applyToken["severity"]?.Value<string>(), id)));
+
+                capabilities.Add(new AnomalyCapabilityDef
+                {
+                    Id = id,
+                    AvailableInStateIds = stateList,
+                    RangeMetres = range,
+                    CooldownTicks = (int)Math.Ceiling(
+                        cooldownMs * (double)SimConfig.TickHz / 1000.0 - 1e-6),
+                    WindowTicks = ComputeWindowTicks(
+                        0f,
+                        ParseNonNegativeMs(token["latencyToleranceMs"], $"capability '{id}'", "latencyToleranceMs"),
+                        $"capability '{id}'"),
+                    Compounding = token["compounding"]?.Value<bool>() ?? false,
+                    Applies = applies,
+                });
+            }
+
+            return capabilities;
+        }
+
+        /// <summary>
+        /// GDD 9.3's condition list, kebab to compiled — the same closed-map
+        /// shape as the sense vocabulary, for the same reason: content names
+        /// quantities and picks from vocabularies; it never invents systems.
+        /// </summary>
+        static ConditionKind ParseCondition(string condition, string capabilityId) => condition switch
+        {
+            "physical-trauma" => ConditionKind.PhysicalTrauma,
+            "bleeding" => ConditionKind.Bleeding,
+            "mobility-injury" => ConditionKind.MobilityInjury,
+            "exposure" => ConditionKind.Exposure,
+            "cognitive-stress" => ConditionKind.CognitiveStress,
+            "anomaly-specific" => ConditionKind.AnomalySpecific,
+            _ => throw new ArgumentException(
+                $"capability '{capabilityId}' applies unknown condition '{condition ?? "(missing)"}'"),
+        };
+
+        static ConditionSeverity ParseSeverity(string severity, string capabilityId) => severity switch
+        {
+            "minor" => ConditionSeverity.Minor,
+            "serious" => ConditionSeverity.Serious,
+            "critical" => ConditionSeverity.Critical,
+            _ => throw new ArgumentException(
+                $"capability '{capabilityId}' applies unknown severity '{severity ?? "(missing)"}'"),
+        };
 
         static List<AnomalyStateDef> ParseStates(JObject root, string anomalyId)
         {
@@ -140,8 +239,8 @@ namespace ContainmentDetail.Runtime.Content
                     When = ParseWhen(token["when"] as JObject, id, out float sustainSeconds),
                     WindowTicks = ComputeWindowTicks(
                         sustainSeconds,
-                        ParseLatencyTolerance(token["latencyToleranceMs"], id),
-                        id),
+                        ParseNonNegativeMs(token["latencyToleranceMs"], $"trigger '{id}'", "latencyToleranceMs"),
+                        $"trigger '{id}'"),
                     PressureDelta = ParsePressureDelta(token["pressureDelta"], id),
                 });
             }
@@ -234,28 +333,28 @@ namespace ContainmentDetail.Runtime.Content
         /// one is behaviourally the zero this guard's whole rationale
         /// refuses — a single-tick spike must never resolve a condition.
         /// </summary>
-        static int ComputeWindowTicks(float sustainSeconds, int latencyToleranceMs, string triggerId)
+        static int ComputeWindowTicks(float sustainSeconds, int latencyToleranceMs, string ownerLabel)
         {
             if (latencyToleranceMs < 0)
                 throw new ArgumentException(
-                    $"trigger '{triggerId}' has negative latencyToleranceMs");
+                    $"{ownerLabel} has negative latencyToleranceMs");
 
             double ms = Math.Max(sustainSeconds * 1000.0, latencyToleranceMs);
             if (ms <= 0.0)
                 throw new ArgumentException(
-                    $"trigger '{triggerId}' has neither sustainSeconds nor latencyToleranceMs — " +
+                    $"{ownerLabel} has neither sustainSeconds nor latencyToleranceMs — " +
                     "a single-tick spike must never resolve a condition");
 
             if (ms > MaxWindowMs)
                 throw new ArgumentException(
-                    $"trigger '{triggerId}' authors a window over an hour — no mission is that long");
+                    $"{ownerLabel} authors a window over an hour — no mission is that long");
 
             // The epsilon absorbs binary-fraction noise (0.1s is not exact in a
             // float) so an authored 3.0s window is 90 ticks, never 91.
             int ticks = (int)Math.Ceiling(ms * SimConfig.TickHz / 1000.0 - 1e-6);
             if (ticks < 2)
                 throw new ArgumentException(
-                    $"trigger '{triggerId}' window is under two ticks — " +
+                    $"{ownerLabel} window is under two ticks — " +
                     "a single-tick spike must never resolve a condition");
 
             return ticks;
@@ -266,7 +365,7 @@ namespace ContainmentDetail.Runtime.Content
         /// conversion would quietly round 1000.5, and a loader that rounds is
         /// a loader whose refusals can be dodged by a decimal point.
         /// </summary>
-        static int ParseLatencyTolerance(JToken token, string triggerId)
+        static int ParseNonNegativeMs(JToken token, string ownerLabel, string field)
         {
             if (token == null) return 0;
 
@@ -274,7 +373,9 @@ namespace ContainmentDetail.Runtime.Content
             int rounded = (int)Math.Round(value);
             if (Math.Abs(value - rounded) > 1e-9)
                 throw new ArgumentException(
-                    $"trigger '{triggerId}' latencyToleranceMs '{value}' is not an integer");
+                    $"{ownerLabel} {field} '{value}' is not an integer");
+            if (rounded < 0)
+                throw new ArgumentException($"{ownerLabel} has negative {field}");
             return rounded;
         }
 

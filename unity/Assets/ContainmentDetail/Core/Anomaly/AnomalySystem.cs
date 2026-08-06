@@ -40,6 +40,14 @@ namespace ContainmentDetail.Core.Anomaly
         readonly int[] _counters;
         readonly List<Transition> _transitions = new List<Transition>();
 
+        // Per-capability, per-victim: consecutive in-range ticks and the tick
+        // the capability comes off cooldown for that victim. Arrays indexed by
+        // capability, so a state that makes a capability unavailable can clear
+        // exactly its own counters.
+        readonly Dictionary<string, int>[] _capabilityCounters;
+        readonly Dictionary<string, int>[] _capabilityReadyTick;
+        readonly List<AnomalyContact> _contacts = new List<AnomalyContact>();
+
         Vector3 _bankContactPoint;
         Vector3 _lastRefusedCandidate;
         bool _advanceRefusedThisTick;
@@ -48,6 +56,14 @@ namespace ContainmentDetail.Core.Anomaly
         {
             _definition = definition;
             _counters = new int[definition.Triggers.Count];
+
+            _capabilityCounters = new Dictionary<string, int>[definition.Capabilities.Count];
+            _capabilityReadyTick = new Dictionary<string, int>[definition.Capabilities.Count];
+            for (int i = 0; i < definition.Capabilities.Count; i++)
+            {
+                _capabilityCounters[i] = new Dictionary<string, int>();
+                _capabilityReadyTick[i] = new Dictionary<string, int>();
+            }
 
             var initial = definition.States[0];
             State = new AnomalyState
@@ -69,6 +85,12 @@ namespace ContainmentDetail.Core.Anomaly
         /// <summary>Server-only history, for tests and the debrief.</summary>
         public IReadOnlyList<Transition> Transitions => _transitions;
 
+        /// <summary>Contacts landed this tick, for HealthSystem. Cleared every Step.</summary>
+        public IReadOnlyList<AnomalyContact> ContactsThisTick => _contacts;
+
+        /// <summary>The validated definition. Server-side handle for the systems that apply contacts.</summary>
+        public AnomalyDefinition Definition => _definition;
+
         public void Step(
             int tick,
             IReadOnlyList<HeatSource> heat,
@@ -77,11 +99,81 @@ namespace ContainmentDetail.Core.Anomaly
         {
             _advanceRefusedThisTick = false;
             MovedThisTick = false;
+            _contacts.Clear();
 
             Drift(heat);
 
             var context = new AnomalySenseContext(heat, deployed, _advanceRefusedThisTick, _bankContactPoint);
             EvaluateTriggers(tick, context, pressure);
+
+            // Capabilities evaluate AFTER triggers, on this tick's settled
+            // state: the very tick a heat-wall banks it, chill-contact
+            // (available only while hunting) cannot fire. The fence rescue is
+            // immediate — the latency-generous ruling, structural.
+            EvaluateCapabilities(tick, heat);
+        }
+
+        /// <summary>
+        /// A departed player's counters and cooldowns leave with them.
+        /// Without this, a player removed and re-added under the same id
+        /// would inherit a half-filled contact window — the motion-sensor
+        /// ForgetPlayer lesson, applied here.
+        /// </summary>
+        public void ForgetPlayer(string playerId)
+        {
+            for (int i = 0; i < _capabilityCounters.Length; i++)
+            {
+                _capabilityCounters[i].Remove(playerId);
+                _capabilityReadyTick[i].Remove(playerId);
+            }
+        }
+
+        void EvaluateCapabilities(int tick, IReadOnlyList<HeatSource> heat)
+        {
+            for (int c = 0; c < _definition.Capabilities.Count; c++)
+            {
+                var capability = _definition.Capabilities[c];
+
+                if (!AvailableInCurrentState(capability))
+                {
+                    // Consecutive means consecutive-while-available: a state
+                    // change breaks every dwell.
+                    if (_capabilityCounters[c].Count > 0) _capabilityCounters[c].Clear();
+                    continue;
+                }
+
+                // The heat list is already sorted by id, so contact emission
+                // order is deterministic. Only players can be wounded.
+                for (int i = 0; i < heat.Count; i++)
+                {
+                    var source = heat[i];
+                    if (!source.IsPlayer) continue;
+
+                    _capabilityCounters[c].TryGetValue(source.Id, out int counter);
+
+                    if (Movement.DistanceXZ(State.Position, source.Position) <= capability.RangeMetres)
+                        counter++;
+                    else
+                        counter = 0;
+
+                    _capabilityReadyTick[c].TryGetValue(source.Id, out int readyTick);
+                    if (counter >= capability.WindowTicks && tick >= readyTick)
+                    {
+                        _contacts.Add(new AnomalyContact(source.Id, capability.Id));
+                        _capabilityReadyTick[c][source.Id] = tick + capability.CooldownTicks;
+                        counter = 0;
+                    }
+
+                    _capabilityCounters[c][source.Id] = counter;
+                }
+            }
+        }
+
+        bool AvailableInCurrentState(AnomalyCapabilityDef capability)
+        {
+            for (int i = 0; i < capability.AvailableInStateIds.Count; i++)
+                if (capability.AvailableInStateIds[i] == State.StateId) return true;
+            return false;
         }
 
         void Drift(IReadOnlyList<HeatSource> heat)

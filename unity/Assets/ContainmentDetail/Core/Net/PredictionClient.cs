@@ -62,13 +62,27 @@ namespace ContainmentDetail.Core.Net
 
         public int LastAck { get; private set; }
 
+        /// <summary>
+        /// The injury speed law as this client last heard it — the server's
+        /// quantized byte, adopted verbatim, applied to live prediction and
+        /// replay alike. Both ends multiply the same constant by the same
+        /// byte, which is what makes steady state bit-identical.
+        /// </summary>
+        public byte SpeedPct { get; private set; } = 100;
+
+        int _lastSnapshotTick = -1;
+
         /// <summary>Applies an input locally and remembers it for replay.</summary>
         public void RecordInput(InputCommand command)
         {
             _pending.Add(command);
             Predicted = Movement.ApplyMoveIntent(
-                Predicted, command.MoveX, command.MoveZ, _tickSeconds, _solids);
+                Predicted, command.MoveX, command.MoveZ, _tickSeconds, _solids, SpeedPct);
         }
+
+        /// <summary>Legacy shape: keeps the current speed law. Position rules unchanged.</summary>
+        public void ApplySnapshot(Vector3 confirmedPosition, int ackSeq) =>
+            ApplySnapshot(confirmedPosition, ackSeq, SpeedPct, _lastSnapshotTick);
 
         /// <summary>
         /// Reconciles against the server.
@@ -78,9 +92,23 @@ namespace ContainmentDetail.Core.Net
         /// lost input is never acknowledged individually, but a later ack
         /// clears it along with everything older, and the client converges on
         /// server truth instead of replaying a movement that never happened.
+        ///
+        /// <paramref name="speedPct"/> is gated on <paramref name="snapshotTick"/>,
+        /// NOT on the ack: an injury can land on a tick that consumed no
+        /// input, so two snapshots can carry equal acks and different speed
+        /// laws — ack ordering cannot protect the byte, tick ordering can.
+        /// Adopted BEFORE the replay, so pending inputs replay at the
+        /// snapshot's law, which is bit-for-bit what the server will do with
+        /// them.
         /// </summary>
-        public void ApplySnapshot(Vector3 confirmedPosition, int ackSeq)
+        public void ApplySnapshot(Vector3 confirmedPosition, int ackSeq, byte speedPct, int snapshotTick)
         {
+            if (snapshotTick >= _lastSnapshotTick)
+            {
+                SpeedPct = speedPct;
+                _lastSnapshotTick = snapshotTick;
+            }
+
             // A snapshot that arrives after a newer one — the exact reordering
             // SimulatedLink exists to model — must not drag Confirmed backwards
             // and replay pending inputs on top of a stale position. Equal acks
@@ -96,7 +124,7 @@ namespace ContainmentDetail.Core.Net
             var replayed = confirmedPosition;
             foreach (var command in _pending)
                 replayed = Movement.ApplyMoveIntent(
-                    replayed, command.MoveX, command.MoveZ, _tickSeconds, _solids);
+                    replayed, command.MoveX, command.MoveZ, _tickSeconds, _solids, SpeedPct);
 
             LastCorrection = Movement.DistanceXZ(replayed, Predicted);
 
@@ -116,6 +144,8 @@ namespace ContainmentDetail.Core.Net
             Confirmed = position;
             LastAck = 0;
             LastCorrection = 0f;
+            SpeedPct = 100;
+            _lastSnapshotTick = -1;
         }
     }
 }

@@ -15,6 +15,27 @@ namespace ContainmentDetail.Runtime.Net
     /// prototype took, for the same reason: there is nothing to optimise before
     /// there is something to measure.
     /// </summary>
+    /// <summary>
+    /// One condition as clients see it: kind, severity, stabilized — three
+    /// fields, deliberately. The server-private SourceId and AppliedTick
+    /// never cross: a memory-reading client must not learn "graybox-draught"
+    /// from a condition record when AnomalySnap withholds the definition id
+    /// by design.
+    /// </summary>
+    public struct ConditionSnap : INetworkSerializable
+    {
+        public byte Kind;
+        public byte Severity;
+        public bool Stabilized;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref Kind);
+            serializer.SerializeValue(ref Severity);
+            serializer.SerializeValue(ref Stabilized);
+        }
+    }
+
     public struct PlayerSnap : INetworkSerializable
     {
         public FixedString32Bytes Id;
@@ -40,6 +61,24 @@ namespace ContainmentDetail.Runtime.Net
         /// </summary>
         public FixedString32Bytes[] Inventory;
 
+        /// <summary>
+        /// The injury speed law: the server-authored quantized byte both ends
+        /// multiply by. The snapshot that confirms a position states the law
+        /// that produced it.
+        /// </summary>
+        public byte MoveSpeedPct;
+
+        /// <summary>
+        /// Coarse distance band (0 none, 1-3 closer) to an aware or hunting
+        /// anomaly — the "breath fogs" body-tell that keeps contact fair when
+        /// thermal coverage lapses. Directionless and 3-banded so it can
+        /// never replace the imager.
+        /// </summary>
+        public byte HazardProximity;
+
+        /// <summary>Everyone's conditions broadcast — a teammate's limp is something the squad plans around (GDD 11.2).</summary>
+        public ConditionSnap[] Conditions;
+
         public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
         {
             serializer.SerializeValue(ref Id);
@@ -52,6 +91,14 @@ namespace ContainmentDetail.Runtime.Net
             serializer.SerializeValue(ref itemCount);
             if (serializer.IsReader) Inventory = new FixedString32Bytes[itemCount];
             for (int i = 0; i < itemCount; i++) serializer.SerializeValue(ref Inventory[i]);
+
+            serializer.SerializeValue(ref MoveSpeedPct);
+            serializer.SerializeValue(ref HazardProximity);
+
+            int conditionCount = Conditions?.Length ?? 0;
+            serializer.SerializeValue(ref conditionCount);
+            if (serializer.IsReader) Conditions = new ConditionSnap[conditionCount];
+            for (int i = 0; i < conditionCount; i++) Conditions[i].NetworkSerialize(serializer);
         }
     }
 

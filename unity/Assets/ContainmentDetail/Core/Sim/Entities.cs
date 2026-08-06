@@ -53,9 +53,30 @@ namespace ContainmentDetail.Core.Sim
         public readonly Inventory Inventory = new Inventory();
 
         /// <summary>
-        /// Shallow for the inventory: snapshots copy its contents separately.
-        /// Callers that mutate a copied player's inventory would be mutating
-        /// the live one, which is why nothing does.
+        /// The one replicated law of motion: percentage of full speed,
+        /// quantized at the source by <see cref="HealthSystem.Recompute"/> and
+        /// nobody else. Both the server tick and client prediction multiply
+        /// PlayerSpeed by this same byte, so no float-vs-wire divergence can
+        /// exist. A stepwise constant by design — changed only by discrete
+        /// server events, never ramped per tick.
+        /// </summary>
+        public byte MoveSpeedPct = 100;
+
+        /// <summary>GDD 9.3 conditions. Snapshots copy the contents separately, like Inventory.</summary>
+        public readonly List<ConditionState> Conditions = new List<ConditionState>();
+
+        /// <summary>Treatment channel target, or null. Server-private; never replicated.</summary>
+        public string TreatingTargetId;
+
+        /// <summary>Ticks left on the treatment channel. Server-private.</summary>
+        public int TreatTicksRemaining;
+
+        /// <summary>
+        /// Shallow for the inventory and conditions: snapshots copy their
+        /// contents separately. Callers that mutate a copied player's
+        /// inventory would be mutating the live one, which is why nothing
+        /// does. The treatment channel fields are server-private and
+        /// deliberately not carried.
         /// </summary>
         public PlayerState Copy() => new PlayerState
         {
@@ -64,6 +85,7 @@ namespace ContainmentDetail.Core.Sim
             Position = Position,
             Yaw = Yaw,
             Carrying = Carrying,
+            MoveSpeedPct = MoveSpeedPct,
         };
     }
 
@@ -152,5 +174,8 @@ namespace ContainmentDetail.Core.Sim
 
         /// <summary>What each player is carrying, keyed by player id.</summary>
         public IReadOnlyDictionary<string, IReadOnlyList<string>> Inventories;
+
+        /// <summary>Each player's conditions, keyed by player id. Copies, like Inventories.</summary>
+        public IReadOnlyDictionary<string, IReadOnlyList<ConditionState>> Conditions;
     }
 }
