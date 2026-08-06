@@ -75,8 +75,17 @@ agreeing across the wire is the criterion demonstrated end to end.
   construction; the default arena fixture is untouched; connectivity proven
   by flood-fill; every mission beat is a deterministic test; the playable
   scene runs it.
-- **The field tablet UI** — `NetworkedWorldHost.Observations` is the data it
-  will read; nothing renders it yet.
+- ~~The field tablet UI~~ — done, graybox edition: Q raises an in-world
+  overlay with the evidence log (raw facts with mission-clock timestamps and
+  reliability tags, rendered by a tested pure formatter), a medical readout
+  (conditions, the speed law, downed, treat progress) and the mission line.
+  The world keeps ticking while you read — someone should be watching the
+  corridor.
+
+**Every Milestone 1 goal now has a running implementation.** What remains
+before calling the milestone closed is polish and the second-player pass in
+the playable scene (the networked host is proven by tests and the
+two-process harness, but the graybox scene itself is single-player).
 
 ## Test totals
 

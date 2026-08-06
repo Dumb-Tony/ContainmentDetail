@@ -38,6 +38,7 @@ namespace ContainmentDetail.Runtime
             _host = hostObject.AddComponent<WorldHost>();
             _host.MapId = Maps.PlantRoom.Id;
             _input = hostObject.AddComponent<FirstPersonInputSource>();
+            hostObject.AddComponent<TabletOverlay>().Bind(_host);
             hostObject.SetActive(true);
 
             // Two eyes, one world: the first-person rig is the game; the
@@ -122,7 +123,7 @@ namespace ContainmentDetail.Runtime
 
             builder.AppendLine("CONTAINMENT DETAIL — graybox");
             builder.AppendLine("Mouse look (click to capture, Esc to release)   WASD move   Tab overhead map");
-            builder.AppendLine("E grab/release crate   1-6 deploy item   R retrieve");
+            builder.AppendLine("Q tablet   E grab/release crate   1-6 deploy item   R retrieve");
             builder.AppendLine("T door   G switch   H treat self   X extract (in the green zone)");
             builder.AppendLine();
 

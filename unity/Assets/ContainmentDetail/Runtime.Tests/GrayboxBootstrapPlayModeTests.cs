@@ -49,6 +49,13 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(Object.FindAnyObjectByType<FirstPersonCameraRig>(), Is.Not.Null,
                 "the first-person eye must exist");
 
+            var tablet = _bootstrapObject.GetComponentInChildren<TabletOverlay>();
+            Assert.That(tablet, Is.Not.Null, "the field tablet must be carried");
+            Assert.That(tablet.Visible, Is.False, "the tablet starts stowed");
+            tablet.Toggle();
+            Assert.That(tablet.Visible, Is.True, "Q must raise it");
+            tablet.Toggle();
+
             Assert.That(host.World.Anomaly, Is.Not.Null,
                 "the graybox-draught must load through the real content path");
 
