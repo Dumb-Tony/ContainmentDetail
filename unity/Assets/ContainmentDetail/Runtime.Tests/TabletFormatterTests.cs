@@ -80,6 +80,30 @@ namespace ContainmentDetail.Runtime.Tests
         }
 
         [Test]
+        public void AnUnknownRecordLooksUnknownNeverPlausible()
+        {
+            // The byte overload exists for the networked tablet, where schema
+            // drift delivers out-of-range bytes. Widening one into a
+            // plausible fact would put fiction on an evidence surface whose
+            // whole contract is that it never invents.
+            string line = TabletFormatter.ObservationLine(
+                (byte)99, (byte)99, 100, "d-1", "motion", 0);
+            Assert.That(line, Does.Contain("UNRECOGNIZED RECORD (kind 99)"));
+            Assert.That(line, Does.Contain("[?]"),
+                "an unknown reliability byte must not wear a real tag");
+        }
+
+        [Test]
+        public void AZeroDurationEpisodeReadsAsZeroSeconds()
+        {
+            // Reachable today: a sensor retrieved on the same tick its
+            // episode opened flushes a zero-length episode.
+            string line = TabletFormatter.ObservationLine(
+                ObservationKind.MotionEnded, Reliability.Confirmed, 500, "d-1", "motion", 0);
+            Assert.That(line, Does.Contain("movement ended after 0.0s"));
+        }
+
+        [Test]
         public void ConditionLinesNameTheKindAndShoutOnlyAtCritical()
         {
             Assert.That(

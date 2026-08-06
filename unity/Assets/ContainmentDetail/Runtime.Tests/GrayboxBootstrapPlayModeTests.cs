@@ -56,6 +56,17 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(tablet.Visible, Is.True, "Q must raise it");
             tablet.Toggle();
 
+            // First person is the DEFAULT eye, and in it you are the camera,
+            // not the capsule — both were re-asserted every frame and pinned
+            // by nothing until the review said so.
+            yield return null;
+            Assert.That(Camera.main.name, Is.EqualTo("FirstPersonCamera"),
+                "the scene must open in first person");
+            var localView = host.ViewFor(WorldHost.LocalPlayerId);
+            Assert.That(localView, Is.Not.Null, "the local player view must exist");
+            Assert.That(localView.GetComponent<MeshRenderer>().enabled, Is.False,
+                "the local capsule must be hidden while the eye is first-person");
+
             Assert.That(host.World.Anomaly, Is.Not.Null,
                 "the graybox-draught must load through the real content path");
 

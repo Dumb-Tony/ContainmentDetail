@@ -49,6 +49,19 @@ namespace ContainmentDetail.Runtime
                     _pitch - Input.GetAxis("Mouse Y") * mouseSensitivity, -80f, 80f);
             }
 
+            // A released cursor means "I have stepped away" — the review's
+            // scenario was an Escape followed by a stray X extracting the
+            // operative irreversibly while the player believed they had
+            // surrendered control. The captured cursor is the whole hand on
+            // the controls: no capture, no movement, no verbs. (The tablet's
+            // Q lives in its own component and stays readable — an overlay,
+            // not a world mutation.)
+            if (Cursor.lockState != CursorLockMode.Locked)
+            {
+                _host.MoveIntent = Vector2.zero;
+                return;
+            }
+
             float forward = 0f;
             float strafe = 0f;
             if (Input.GetKey(KeyCode.W)) forward += 1f;

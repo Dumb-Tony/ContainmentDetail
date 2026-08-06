@@ -20,6 +20,7 @@ namespace ContainmentDetail.Runtime
     {
         WorldHost _host;
         FirstPersonInputSource _input;
+        TabletOverlay _tablet;
         Camera _overheadCamera;
         Camera _firstPersonCamera;
         string _contentNote;
@@ -38,7 +39,8 @@ namespace ContainmentDetail.Runtime
             _host = hostObject.AddComponent<WorldHost>();
             _host.MapId = Maps.PlantRoom.Id;
             _input = hostObject.AddComponent<FirstPersonInputSource>();
-            hostObject.AddComponent<TabletOverlay>().Bind(_host);
+            _tablet = hostObject.AddComponent<TabletOverlay>();
+            _tablet.Bind(_host);
             hostObject.SetActive(true);
 
             // Two eyes, one world: the first-person rig is the game; the
@@ -117,6 +119,17 @@ namespace ContainmentDetail.Runtime
         {
             var world = _host != null ? _host.World : null;
             if (world == null) return;
+
+            // The HUD yields while the tablet is raised: two overlapping text
+            // panels at graybox resolutions overprint each other, and the
+            // evidence log is the one worth reading. Q closes the tablet and
+            // the keybinds return.
+            if (_tablet != null && _tablet.Visible)
+            {
+                if (_firstPersonCamera != null && _firstPersonCamera.enabled)
+                    GUI.Label(new Rect(Screen.width / 2f - 4f, Screen.height / 2f - 8f, 12f, 16f), "·");
+                return;
+            }
 
             var snapshot = world.Snapshot();
             var builder = new System.Text.StringBuilder(512);

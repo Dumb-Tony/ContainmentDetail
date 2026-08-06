@@ -53,7 +53,10 @@ namespace ContainmentDetail.Runtime
                 ObservationKind.MotionEnded => $"movement ended after {Span(durationTicks)}",
                 ObservationKind.InjurySustained => "condition sustained",
                 ObservationKind.TreatmentApplied => $"stabilized after {Span(durationTicks)}",
-                _ => "recorded",
+                // An unknown kind must LOOK unknown. Widening a stray byte
+                // into a plausible fact would put fiction on an evidence
+                // surface whose whole contract is that it never invents.
+                _ => $"UNRECOGNIZED RECORD (kind {(byte)kind})",
             };
 
             return $"{Clock(tick)}  {sourceId} ({channelId}) — {what}  {Tag(reliability)}";

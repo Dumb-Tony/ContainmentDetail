@@ -19,6 +19,9 @@ namespace ContainmentDetail.Runtime
         const int VisibleEntries = 14;
 
         WorldHost _host;
+        string _built;
+        int _builtTick = -1;
+        bool _builtVisible;
 
         /// <summary>Whether the tablet is raised. State, so tests can see it.</summary>
         public bool Visible { get; private set; }
@@ -26,7 +29,11 @@ namespace ContainmentDetail.Runtime
         public void Bind(WorldHost host) => _host = host;
 
         /// <summary>Raise or stow. Public so a test can drive it without faking keys.</summary>
-        public void Toggle() => Visible = !Visible;
+        public void Toggle()
+        {
+            Visible = !Visible;
+            if (!Visible) _builtVisible = false;
+        }
 
         void Update()
         {
@@ -37,7 +44,26 @@ namespace ContainmentDetail.Runtime
         {
             if (!Visible || _host == null || _host.World == null) return;
 
-            var world = _host.World;
+            // Content can only change at the simulation tick, and IMGUI calls
+            // this at least twice per frame — the string rebuilds at 30Hz at
+            // most, not per event, so a long mission's ledger never becomes
+            // per-frame allocation churn.
+            if (_builtTick != _host.World.Tick || !_builtVisible)
+            {
+                _built = Build(_host.World);
+                _builtTick = _host.World.Tick;
+                _builtVisible = true;
+            }
+
+            float width = 520f;
+            float height = 480f;
+            var area = new Rect(Screen.width - width - 16f, 12f, width, height);
+            GUI.Box(area, GUIContent.none);
+            GUI.Label(new Rect(area.x + 12f, area.y + 8f, width - 24f, height - 16f), _built);
+        }
+
+        static string Build(WorldState world)
+        {
             var builder = new System.Text.StringBuilder(1024);
 
             builder.AppendLine("FIELD TABLET — incident log");
@@ -93,12 +119,7 @@ namespace ContainmentDetail.Runtime
             builder.AppendLine($"extracted: {world.Extracted.Count}");
             if (world.MissionComplete) builder.AppendLine("MISSION COMPLETE");
 
-            float width = 520f;
-            float height = 480f;
-            var area = new Rect(Screen.width - width - 16f, 12f, width, height);
-            GUI.Box(area, GUIContent.none);
-            GUI.Label(new Rect(area.x + 12f, area.y + 8f, width - 24f, height - 16f),
-                builder.ToString());
+            return builder.ToString();
         }
     }
 }

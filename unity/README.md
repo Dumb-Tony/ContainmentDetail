@@ -42,7 +42,7 @@ Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
 "/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
 ```
 
-Current: **156 EditMode** (~2s) and **87 PlayMode** (~35s).
+Current: **156 EditMode** (~2s) and **89 PlayMode** (~35s).
 
 ## Playing it
 
