@@ -62,6 +62,12 @@ namespace ContainmentDetail.Core.Tests
                 _upstream = new SimulatedLink<InputMessage>(latencyTicks, jitterTicks, dropRate, seed);
                 _downstream = new SimulatedLink<SnapshotMessage>(latencyTicks, jitterTicks, dropRate, seed ^ 0xa5a5);
                 _server.AddPlayer(PlayerId, "op");
+
+                // Mirrors production: the client always predicts against the
+                // same static geometry the server collides with. Without this,
+                // any scripted walk that crosses the seeded door diverges — the
+                // server slides, the client sails through.
+                Client.SetSolids(new[] { SimConfig.Door1Solid });
             }
 
             public int UpstreamDropped => _upstream.Dropped;
@@ -237,6 +243,23 @@ namespace ContainmentDetail.Core.Tests
             rig.Settle(90);
 
             Assert.That(rig.VisibleError, Is.LessThan(0.05f));
+        }
+
+        [Test]
+        public void PredictionAgreesWhileSlidingAlongAClosedDoor()
+        {
+            // The first obstacle beyond the arena wall. The server collides
+            // with the seeded closed door; the client must run the same solids
+            // or every approach to a door rubber-bands. Diagonal into the
+            // door's corner is the harshest case: one axis blocked, one free.
+            var rig = new Rig(latencyTicks: 5, jitterTicks: 2);
+            rig.Client.SetSolids(new[] { SimConfig.Door1Solid });
+
+            rig.Run(150, 1f, 1f);
+            rig.Settle();
+
+            Assert.That(rig.VisibleError, Is.LessThan(0.05f),
+                $"client and server disagree at the door: {rig.VisibleError}m");
         }
 
         [Test]

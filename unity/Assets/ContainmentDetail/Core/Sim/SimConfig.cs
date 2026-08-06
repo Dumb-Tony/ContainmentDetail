@@ -45,5 +45,35 @@ namespace ContainmentDetail.Core.Sim
         public const float ExtractionX = -9f;
         public const float ExtractionZ = -9f;
         public const float ExtractionRadius = 2.5f;
+
+        /// <summary>
+        /// The first infrastructure (GDD 14.5): one door on one powered
+        /// circuit, in the north-east corner away from every other system's
+        /// geometry. Definitions are static config, not wire data — clients
+        /// rebuild collision from (id, open) plus this, so geometry never
+        /// crosses the network.
+        /// </summary>
+        public const string Door1Id = "door-1";
+        public static readonly Aabb Door1Solid = Aabb.Centred(8.5f, 8f, 1.5f, 0.4f);
+
+        public const string Circuit1Id = "circuit-1";
+        public const float Circuit1SwitchX = 6f;
+        public const float Circuit1SwitchZ = 8f;
+
+        public static Aabb DoorSolidFor(string doorId) =>
+            doorId == Door1Id ? Door1Solid : default;
+
+        public static bool SwitchPositionFor(string circuitId, out float x, out float z)
+        {
+            if (circuitId == Circuit1Id)
+            {
+                x = Circuit1SwitchX;
+                z = Circuit1SwitchZ;
+                return true;
+            }
+            x = 0f;
+            z = 0f;
+            return false;
+        }
     }
 }

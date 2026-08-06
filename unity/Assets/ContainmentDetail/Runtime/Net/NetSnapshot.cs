@@ -70,6 +70,34 @@ namespace ContainmentDetail.Runtime.Net
     }
 
     /// <summary>
+    /// Door state only — geometry is static config both ends already have, so
+    /// it never crosses the wire.
+    /// </summary>
+    public struct DoorSnap : INetworkSerializable
+    {
+        public FixedString32Bytes Id;
+        public bool Open;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref Id);
+            serializer.SerializeValue(ref Open);
+        }
+    }
+
+    public struct CircuitSnap : INetworkSerializable
+    {
+        public FixedString32Bytes Id;
+        public bool On;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref Id);
+            serializer.SerializeValue(ref On);
+        }
+    }
+
+    /// <summary>
     /// One observation as clients see it. Mirrors Core's ObservationRecord
     /// minus what must never cross the wire: there is no subject field and no
     /// authored-rule join key here, and that absence is the design — the
@@ -143,6 +171,9 @@ namespace ContainmentDetail.Runtime.Net
         /// </summary>
         public ObservationSnap[] Observations;
 
+        public DoorSnap[] Doors;
+        public CircuitSnap[] Circuits;
+
         /// <summary>
         /// Arrays of custom structs are written length-first and element-wise;
         /// NGO does not do this automatically for INetworkSerializable arrays.
@@ -177,6 +208,16 @@ namespace ContainmentDetail.Runtime.Net
             serializer.SerializeValue(ref observationCount);
             if (serializer.IsReader) Observations = new ObservationSnap[observationCount];
             for (int i = 0; i < observationCount; i++) Observations[i].NetworkSerialize(serializer);
+
+            int doorCount = Doors?.Length ?? 0;
+            serializer.SerializeValue(ref doorCount);
+            if (serializer.IsReader) Doors = new DoorSnap[doorCount];
+            for (int i = 0; i < doorCount; i++) Doors[i].NetworkSerialize(serializer);
+
+            int circuitCount = Circuits?.Length ?? 0;
+            serializer.SerializeValue(ref circuitCount);
+            if (serializer.IsReader) Circuits = new CircuitSnap[circuitCount];
+            for (int i = 0; i < circuitCount; i++) Circuits[i].NetworkSerialize(serializer);
         }
     }
 }

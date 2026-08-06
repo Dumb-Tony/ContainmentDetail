@@ -34,6 +34,17 @@ namespace ContainmentDetail.Core.Net
         readonly List<InputCommand> _pending = new List<InputCommand>();
         readonly float _tickSeconds;
 
+        IReadOnlyList<Sim.Aabb> _solids;
+
+        /// <summary>
+        /// The solids prediction collides with, rebuilt by the host from door
+        /// state in each snapshot. Both ends must run the same geometry or the
+        /// player rubber-bands at every wall; a door whose state is one
+        /// round-trip stale mispredicts briefly and reconciles, which is the
+        /// same bargain every predicted quantity makes.
+        /// </summary>
+        public void SetSolids(IReadOnlyList<Sim.Aabb> solids) => _solids = solids;
+
         public PredictionClient(float tickSeconds = SimConfig.TickSeconds)
             => _tickSeconds = tickSeconds;
 
@@ -56,7 +67,7 @@ namespace ContainmentDetail.Core.Net
         {
             _pending.Add(command);
             Predicted = Movement.ApplyMoveIntent(
-                Predicted, command.MoveX, command.MoveZ, _tickSeconds);
+                Predicted, command.MoveX, command.MoveZ, _tickSeconds, _solids);
         }
 
         /// <summary>
@@ -85,7 +96,7 @@ namespace ContainmentDetail.Core.Net
             var replayed = confirmedPosition;
             foreach (var command in _pending)
                 replayed = Movement.ApplyMoveIntent(
-                    replayed, command.MoveX, command.MoveZ, _tickSeconds);
+                    replayed, command.MoveX, command.MoveZ, _tickSeconds, _solids);
 
             LastCorrection = Movement.DistanceXZ(replayed, Predicted);
 

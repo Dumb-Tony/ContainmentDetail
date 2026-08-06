@@ -24,6 +24,11 @@ namespace ContainmentDetail.Runtime
         /// <summary>Cyan, per GDD 18.5: cyan marks an instrument or data source.</summary>
         static readonly Color DeployedColour = new Color(0.36f, 0.86f, 0.92f);
 
+        static readonly Color DoorClosedColour = new Color(0.42f, 0.40f, 0.38f);
+        static readonly Color DoorOpenColour = new Color(0.35f, 0.62f, 0.38f);
+        static readonly Color SwitchOffColour = new Color(0.55f, 0.25f, 0.22f);
+        static readonly Color SwitchOnColour = new Color(0.30f, 0.70f, 0.35f);
+
         readonly Transform _root;
         readonly Dictionary<string, Transform> _views = new Dictionary<string, Transform>();
 
@@ -59,6 +64,31 @@ namespace ContainmentDetail.Runtime
             var view = ViewFor(id, PrimitiveType.Cylinder,
                 new Vector3(0.25f, 0.3f, 0.25f), DeployedColour);
             view.position = position + Vector3.up * 0.3f;
+        }
+
+        /// <summary>
+        /// A door: tall and solid-coloured when closed, a low green threshold
+        /// strip when open, so state reads at a glance from the graybox camera.
+        /// </summary>
+        public void SyncDoor(string id, float centreX, float centreZ, float width, float depth, bool open)
+        {
+            var view = ViewFor(id, PrimitiveType.Cube, Vector3.one, DoorClosedColour);
+            view.position = new Vector3(centreX, open ? 0.05f : 1f, centreZ);
+            view.localScale = new Vector3(width, open ? 0.1f : 2f, depth);
+
+            var renderer = view.GetComponent<MeshRenderer>();
+            if (renderer != null) renderer.material.color = open ? DoorOpenColour : DoorClosedColour;
+        }
+
+        /// <summary>A circuit switch: a small post that reads red-off, green-on.</summary>
+        public void SyncSwitch(string id, Vector3 position, bool on)
+        {
+            var view = ViewFor(id, PrimitiveType.Cube,
+                new Vector3(0.3f, 0.8f, 0.3f), SwitchOffColour);
+            view.position = position + Vector3.up * 0.4f;
+
+            var renderer = view.GetComponent<MeshRenderer>();
+            if (renderer != null) renderer.material.color = on ? SwitchOnColour : SwitchOffColour;
         }
 
         /// <summary>Drops views for entities no longer present, e.g. a departed player.</summary>

@@ -65,6 +65,8 @@ namespace ContainmentDetail.Core.Sim
                     HeldBy = null,
                 };
             }
+
+            SeedInfrastructure();
         }
 
         public int Tick => _tick;
@@ -213,7 +215,7 @@ namespace ContainmentDetail.Core.Sim
 
                 player.Yaw = input.Yaw;
                 player.Position = Movement.ApplyMoveIntent(
-                    player.Position, input.MoveX, input.MoveZ, deltaSeconds);
+                    player.Position, input.MoveX, input.MoveZ, deltaSeconds, _solids);
 
                 _ackSeq[pair.Key] = input.Seq;
             }
@@ -252,6 +254,106 @@ namespace ContainmentDetail.Core.Sim
             new Dictionary<string, DeployedItemState>();
 
         readonly MotionSensorSystem _motionSensors = new MotionSensorSystem();
+
+        /* ---------------------------------------------------------------- *
+         * Infrastructure (GDD 14.5)
+         * ---------------------------------------------------------------- */
+
+        // Lists rather than dictionaries: multiple doors resolving "nearest"
+        // and rebuilding solids must not depend on hash order.
+        readonly List<DoorState> _doors = new List<DoorState>();
+        readonly List<CircuitState> _circuits = new List<CircuitState>();
+        readonly List<Aabb> _solids = new List<Aabb>();
+
+        /// <summary>Solids movement collides with right now — closed doors only, today.</summary>
+        public IReadOnlyList<Aabb> Solids => _solids;
+
+        void SeedInfrastructure()
+        {
+            _circuits.Add(new CircuitState
+            {
+                Id = SimConfig.Circuit1Id,
+                On = false,
+                SwitchPosition = new Vector3(SimConfig.Circuit1SwitchX, 0f, SimConfig.Circuit1SwitchZ),
+            });
+
+            // Closed and unpowered: restoring the circuit before the door will
+            // move is the GDD's "restore utilities" beat in miniature.
+            _doors.Add(new DoorState
+            {
+                Id = SimConfig.Door1Id,
+                Open = false,
+                CircuitId = SimConfig.Circuit1Id,
+            });
+
+            RebuildSolids();
+        }
+
+        void RebuildSolids()
+        {
+            _solids.Clear();
+            foreach (var door in _doors)
+                if (!door.Open) _solids.Add(SimConfig.DoorSolidFor(door.Id));
+        }
+
+        /// <summary>
+        /// Toggles the nearest door in reach. The server checks reach against
+        /// its own position for the player, and refuses a door whose circuit is
+        /// dead — an unpowered door is stuck, not locked, and the difference is
+        /// that power can be restored.
+        /// </summary>
+        public InteractResult ToggleNearestDoor(string playerId)
+        {
+            if (!_players.TryGetValue(playerId, out var player))
+                return new InteractResult(false, "unknown player");
+
+            DoorState nearest = null;
+            float nearestDistance = SimConfig.InteractRange;
+            foreach (var door in _doors)
+            {
+                var solid = SimConfig.DoorSolidFor(door.Id);
+                var centre = new Vector3(
+                    (solid.MinX + solid.MaxX) / 2f, 0f, (solid.MinZ + solid.MaxZ) / 2f);
+                float distance = Movement.DistanceXZ(player.Position, centre);
+                if (distance > nearestDistance) continue;
+                nearestDistance = distance;
+                nearest = door;
+            }
+
+            if (nearest == null) return new InteractResult(false, "no door in reach");
+
+            foreach (var circuit in _circuits)
+            {
+                if (circuit.Id != nearest.CircuitId) continue;
+                if (!circuit.On) return new InteractResult(false, "door has no power");
+            }
+
+            nearest.Open = !nearest.Open;
+            RebuildSolids();
+            return new InteractResult(true, nearest.Open ? "opened" : "closed");
+        }
+
+        /// <summary>Toggles the nearest circuit switch in reach.</summary>
+        public InteractResult ToggleNearestCircuit(string playerId)
+        {
+            if (!_players.TryGetValue(playerId, out var player))
+                return new InteractResult(false, "unknown player");
+
+            CircuitState nearest = null;
+            float nearestDistance = SimConfig.InteractRange;
+            foreach (var circuit in _circuits)
+            {
+                float distance = Movement.DistanceXZ(player.Position, circuit.SwitchPosition);
+                if (distance > nearestDistance) continue;
+                nearestDistance = distance;
+                nearest = circuit;
+            }
+
+            if (nearest == null) return new InteractResult(false, "no switch in reach");
+
+            nearest.On = !nearest.On;
+            return new InteractResult(true, nearest.On ? "powered" : "unpowered");
+        }
 
         /// <summary>
         /// The authoritative observation record. Server-side systems append;
@@ -429,6 +531,12 @@ namespace ContainmentDetail.Core.Sim
             var deployed = new List<DeployedItemState>(_deployed.Count);
             foreach (var item in _deployed.Values) deployed.Add(item.Copy());
 
+            var doors = new List<DoorState>(_doors.Count);
+            foreach (var door in _doors) doors.Add(door.Copy());
+
+            var circuits = new List<CircuitState>(_circuits.Count);
+            foreach (var circuit in _circuits) circuits.Add(circuit.Copy());
+
             // Copied out rather than shared. PlayerState.Copy deliberately does
             // not clone the Inventory, so handing the live one to a snapshot
             // consumer would let it mutate the simulation from the outside.
@@ -442,6 +550,8 @@ namespace ContainmentDetail.Core.Sim
                 Players = players,
                 Crates = crates,
                 Deployed = deployed,
+                Doors = doors,
+                Circuits = circuits,
                 Inventories = inventories,
             };
         }

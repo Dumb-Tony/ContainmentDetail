@@ -67,6 +67,33 @@ namespace ContainmentDetail.Core.Sim
         };
     }
 
+    /// <summary>A door: an obstacle that can stop being one (GDD 14.5).</summary>
+    public sealed class DoorState
+    {
+        public string Id;
+        public bool Open;
+
+        /// <summary>The circuit that must be live for the door to operate.</summary>
+        public string CircuitId;
+
+        public DoorState Copy() => new DoorState { Id = Id, Open = Open, CircuitId = CircuitId };
+    }
+
+    /// <summary>A power circuit with one switch somewhere in the world.</summary>
+    public sealed class CircuitState
+    {
+        public string Id;
+        public bool On;
+        public Vector3 SwitchPosition;
+
+        public CircuitState Copy() => new CircuitState
+        {
+            Id = Id,
+            On = On,
+            SwitchPosition = SwitchPosition,
+        };
+    }
+
     /// <summary>Equipment placed into the world and left there.</summary>
     public sealed class DeployedItemState
     {
@@ -117,6 +144,8 @@ namespace ContainmentDetail.Core.Sim
         public IReadOnlyList<PlayerState> Players;
         public IReadOnlyList<CrateState> Crates;
         public IReadOnlyList<DeployedItemState> Deployed;
+        public IReadOnlyList<DoorState> Doors;
+        public IReadOnlyList<CircuitState> Circuits;
 
         /// <summary>What each player is carrying, keyed by player id.</summary>
         public IReadOnlyDictionary<string, IReadOnlyList<string>> Inventories;

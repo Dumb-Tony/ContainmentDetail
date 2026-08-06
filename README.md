@@ -12,8 +12,8 @@ deploy, place a sensor, observe synchronized data, and extract") is covered
 verb by verb; [`docs/MILESTONE_1.md`](docs/MILESTONE_1.md) tracks it honestly,
 including the one remaining stamp.
 
-**126 tests passing headless** — 83 EditMode covering the rules with no engine
-involved, 43 PlayMode covering the hosts that tick and replicate them.
+**137 tests passing headless** — 93 EditMode covering the rules with no engine
+involved, 44 PlayMode covering the hosts that tick and replicate them.
 [`unity/README.md`](unity/README.md) explains how to run them and the batchmode
 discipline that makes it reliable. Netcode is measured, not assumed:
 [`docs/NETCODE.md`](docs/NETCODE.md).

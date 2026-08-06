@@ -125,8 +125,12 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(_host.LastAppliedTick, Is.GreaterThan(0), "no snapshot was applied");
 
             var views = _host.GetComponentsInChildren<MeshRenderer>();
-            int expected = _host.ServerWorld.Snapshot().Players.Count
-                           + _host.ServerWorld.Snapshot().Crates.Count;
+            var snapshot = _host.ServerWorld.Snapshot();
+            int expected = snapshot.Players.Count
+                           + snapshot.Crates.Count
+                           + (snapshot.Deployed?.Count ?? 0)
+                           + (snapshot.Doors?.Count ?? 0)
+                           + (snapshot.Circuits?.Count ?? 0);
             Assert.That(views.Length, Is.EqualTo(expected), "one view per replicated entity");
         }
 
@@ -304,6 +308,70 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(_host.ServerWorld.Deployed, Is.Empty, "retrieve never landed");
             Assert.That(_host.LocalInventory, Contains.Item("motion-sensor"),
                 "the retrieved item never reappeared in the snapshot inventory");
+        }
+
+        [UnityTest]
+        public IEnumerator PowerThenDoorOverRpcOpensTheWayThrough()
+        {
+            // GDD 14.5's utilities beat over the wire: an unpowered door
+            // refuses, the switch restores the circuit, the door opens, and the
+            // door view flattens from wall to threshold.
+            yield return WaitForServerTicks(4);
+
+            // From the spawn, both refusals — nothing is in reach.
+            LogAssert.Expect(LogType.Log, "[net] interact refused: no door in reach");
+            _host.RequestToggleDoor();
+            LogAssert.Expect(LogType.Log, "[net] interact refused: no switch in reach");
+            _host.RequestToggleCircuit();
+            yield return WaitForServerTicks(4);
+
+            // Walk to the switch, by distance.
+            _host.Yaw = Mathf.Atan2(SimConfig.Circuit1SwitchX, SimConfig.Circuit1SwitchZ);
+            _host.MoveIntent = new Vector2(
+                Mathf.Sin(_host.Yaw), Mathf.Cos(_host.Yaw));
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                var p = ServerPositionOf(LocalPlayerId);
+                if (Vector2.Distance(new Vector2(p.x, p.z),
+                    new Vector2(SimConfig.Circuit1SwitchX, SimConfig.Circuit1SwitchZ)) < 1.2f) break;
+                yield return null;
+            }
+            _host.MoveIntent = Vector2.zero;
+            yield return WaitForServerTicks(3);
+
+            _host.RequestToggleCircuit();
+            yield return WaitForServerTicks(4);
+            Assert.That(_host.ServerWorld.Snapshot().Circuits[0].On, Is.True,
+                "the circuit toggle never landed");
+
+            // Walk to the door stance and open it.
+            deadline = Time.realtimeSinceStartup + 15f;
+            _host.Yaw = Mathf.PI / 2f;
+            _host.MoveIntent = Vector2.zero;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                var p = ServerPositionOf(LocalPlayerId);
+                var to = new Vector2(7.0f - p.x, 8f - p.z);
+                if (to.magnitude < 0.5f) break;
+                _host.Yaw = Mathf.Atan2(to.x, to.y);
+                _host.MoveIntent = to.normalized;
+                yield return null;
+            }
+            _host.MoveIntent = Vector2.zero;
+            yield return WaitForServerTicks(3);
+
+            _host.RequestToggleDoor();
+            yield return WaitForServerTicks(4);
+
+            Assert.That(_host.ServerWorld.Snapshot().Doors[0].Open, Is.True,
+                "the door toggle never landed");
+
+            var view = _host.GetComponentsInChildren<Transform>()
+                .FirstOrDefault(t => t.name == "door-1");
+            Assert.That(view, Is.Not.Null, "no door view");
+            Assert.That(view.localScale.y, Is.LessThan(0.5f),
+                "the open door still renders as a wall");
         }
 
         [UnityTest]

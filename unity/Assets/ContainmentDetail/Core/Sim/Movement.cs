@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 
 namespace ContainmentDetail.Core.Sim
@@ -29,7 +30,26 @@ namespace ContainmentDetail.Core.Sim
             Vector3 position,
             float moveX,
             float moveZ,
-            float deltaSeconds)
+            float deltaSeconds) =>
+            ApplyMoveIntent(position, moveX, moveZ, deltaSeconds, null);
+
+        /// <summary>
+        /// Movement against solid obstacles, resolved per axis: the X step and
+        /// the Z step are attempted independently and an axis that would end
+        /// inside a solid is refused. That is what makes walking diagonally
+        /// into a wall slide along it rather than stick — and it is exactly as
+        /// deterministic as the clamp it extends, which client prediction
+        /// depends on. Both ends must pass the same solids; a door open on the
+        /// server and closed in a stale client snapshot mispredicts for one
+        /// round trip and reconciles, which is the same bargain every other
+        /// predicted quantity makes.
+        /// </summary>
+        public static Vector3 ApplyMoveIntent(
+            Vector3 position,
+            float moveX,
+            float moveZ,
+            float deltaSeconds,
+            IReadOnlyList<Aabb> solids)
         {
             float magnitude = MathF.Sqrt(moveX * moveX + moveZ * moveZ);
             if (magnitude <= 0f) return position;
@@ -38,10 +58,21 @@ namespace ContainmentDetail.Core.Sim
                           * SimConfig.PlayerSpeed
                           * deltaSeconds;
 
-            return new Vector3(
-                Clamp(position.X + moveX * scale, -SimConfig.PlayerLimit, SimConfig.PlayerLimit),
-                position.Y,
-                Clamp(position.Z + moveZ * scale, -SimConfig.PlayerLimit, SimConfig.PlayerLimit));
+            float nextX = Clamp(position.X + moveX * scale, -SimConfig.PlayerLimit, SimConfig.PlayerLimit);
+            if (Blocked(new Vector3(nextX, position.Y, position.Z), solids)) nextX = position.X;
+
+            float nextZ = Clamp(position.Z + moveZ * scale, -SimConfig.PlayerLimit, SimConfig.PlayerLimit);
+            if (Blocked(new Vector3(nextX, position.Y, nextZ), solids)) nextZ = position.Z;
+
+            return new Vector3(nextX, position.Y, nextZ);
+        }
+
+        static bool Blocked(Vector3 position, IReadOnlyList<Aabb> solids)
+        {
+            if (solids == null) return false;
+            for (int i = 0; i < solids.Count; i++)
+                if (solids[i].OverlapsCircle(position, SimConfig.PlayerRadius)) return true;
+            return false;
         }
 
         /// <summary>Facing direction for a yaw. World forward at yaw 0 is +Z.</summary>

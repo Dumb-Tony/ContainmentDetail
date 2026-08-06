@@ -88,6 +88,15 @@ namespace ContainmentDetail.Runtime.Tests
                     new DeployedSnap { Id = "deployed-2", DefinitionId = "remote-camera", Position = new Vector3(2f, 0f, -3f) },
                 },
                 Extracted = new FixedString32Bytes[] { "client-9" },
+                Doors = new[]
+                {
+                    new DoorSnap { Id = "door-1", Open = true },
+                },
+                Circuits = new[]
+                {
+                    new CircuitSnap { Id = "circuit-1", On = true },
+                    new CircuitSnap { Id = "circuit-2", On = false },
+                },
                 Observations = new[]
                 {
                     new ObservationSnap
@@ -138,6 +147,14 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(decoded.Observations[0].Kind, Is.EqualTo((byte)0));
             Assert.That(decoded.Observations[1].DurationTicks, Is.EqualTo(20));
             Assert.That(decoded.Observations[1].SourceId.ToString(), Is.EqualTo("deployed-1"));
+
+            Assert.That(decoded.Doors, Has.Length.EqualTo(1));
+            Assert.That(decoded.Doors[0].Id.ToString(), Is.EqualTo("door-1"));
+            Assert.That(decoded.Doors[0].Open, Is.True);
+
+            Assert.That(decoded.Circuits, Has.Length.EqualTo(2));
+            Assert.That(decoded.Circuits[0].On, Is.True);
+            Assert.That(decoded.Circuits[1].On, Is.False);
         }
 
         [Test]
@@ -152,6 +169,8 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(decoded.Deployed, Is.Empty);
             Assert.That(decoded.Extracted, Is.Empty);
             Assert.That(decoded.Observations, Is.Empty);
+            Assert.That(decoded.Doors, Is.Empty);
+            Assert.That(decoded.Circuits, Is.Empty);
         }
     }
 }

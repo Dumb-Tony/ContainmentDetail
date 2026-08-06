@@ -46,7 +46,7 @@ agreeing across the wire is the criterion demonstrated end to end.
 ## Milestone goals not started
 
 - **First-person movement.** Everything is still the top-down graybox binder.
-- **Doors and power** — infrastructure nodes (GDD 14.5).
+- ~~Doors and power~~ — done: one door on one circuit, obstacle collision in Movement (axis-separated, prediction-parity tested), power gating, toggles over RPCs.
 - **Simple injury** (GDD 9.3).
 - **A graybox map** beyond the flat arena.
 - **The field tablet UI** — `NetworkedWorldHost.Observations` is the data it
@@ -54,5 +54,5 @@ agreeing across the wire is the criterion demonstrated end to end.
 
 ## Test totals
 
-83 EditMode + 43 PlayMode = **126 tests**, all headless, all green as of
+93 EditMode + 44 PlayMode = **137 tests**, all headless, all green as of
 `0f85a0c`.

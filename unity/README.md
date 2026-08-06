@@ -42,7 +42,7 @@ Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
 "/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
 ```
 
-Current: **83 EditMode** (~0.7s) and **43 PlayMode** (~18s).
+Current: **93 EditMode** (~0.2s) and **44 PlayMode** (~22s).
 
 In the editor: **Window > General > Test Runner**.
 
@@ -120,11 +120,11 @@ Assets/ContainmentDetail/
     Items/       ItemDefinition, ItemCatalog, Inventory (GDD 9.2 slots)
     Evidence/    ObservationRecord, EvidenceLedger, MotionSensorSystem
     Net/         PredictionClient
-  Core.Tests/    asmdef, Editor-only, references Core — 83 tests
+  Core.Tests/    asmdef, Editor-only, references Core — 93 tests
   Runtime/       UnityEngine: hosts, view binder, input, content loading
     Net/         NetworkedWorldHost, NetSnapshot, HeadlessPeer
     Content/     EquipmentContent — JSON roster loader (refuses bad content)
-  Runtime.Tests/ asmdef, PlayMode — 43 tests
+  Runtime.Tests/ asmdef, PlayMode — 44 tests
   Editor/        asmdef, Editor-only
     Screenshot/  headless render harness + Core<->Unity vector bridge
     Build/       NetTestBuild — two-peer standalone builder

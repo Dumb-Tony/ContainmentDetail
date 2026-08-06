@@ -202,6 +202,14 @@ namespace ContainmentDetail.Runtime.Net
             var extracted = new Unity.Collections.FixedString32Bytes[_world.Extracted.Count];
             for (int i = 0; i < extracted.Length; i++) extracted[i] = _world.Extracted[i];
 
+            var doors = new DoorSnap[snapshot.Doors?.Count ?? 0];
+            for (int i = 0; i < doors.Length; i++)
+                doors[i] = new DoorSnap { Id = snapshot.Doors[i].Id, Open = snapshot.Doors[i].Open };
+
+            var circuits = new CircuitSnap[snapshot.Circuits?.Count ?? 0];
+            for (int i = 0; i < circuits.Length; i++)
+                circuits[i] = new CircuitSnap { Id = snapshot.Circuits[i].Id, On = snapshot.Circuits[i].On };
+
             var ledger = _world.Evidence.SnapshotAll();
             var observations = new ObservationSnap[ledger.Count];
             for (int i = 0; i < observations.Length; i++)
@@ -233,6 +241,8 @@ namespace ContainmentDetail.Runtime.Net
                 Extracted = extracted,
                 MissionComplete = _world.MissionComplete,
                 Observations = observations,
+                Doors = doors,
+                Circuits = circuits,
             };
 
             // A host is also a client; apply locally rather than round-tripping.
@@ -309,6 +319,12 @@ namespace ContainmentDetail.Runtime.Net
 
         /// <summary>Requests leaving the field. Refused unless inside the zone.</summary>
         public void RequestExtract() => ExtractRpc();
+
+        /// <summary>Requests toggling the nearest door. Server checks reach and power.</summary>
+        public void RequestToggleDoor() => ToggleDoorRpc();
+
+        /// <summary>Requests toggling the nearest circuit switch.</summary>
+        public void RequestToggleCircuit() => ToggleCircuitRpc();
 
         /// <summary>True once the server has declared the mission over.</summary>
         public bool MissionComplete { get; private set; }
@@ -389,6 +405,24 @@ namespace ContainmentDetail.Runtime.Net
         /// snapshot stale, and an id it should not know about is not a request
         /// it should be able to make.
         /// </summary>
+        [Rpc(SendTo.Server)]
+        void ToggleDoorRpc(RpcParams rpcParams = default)
+        {
+            var result = _world.ToggleNearestDoor(PlayerIdFor(rpcParams.Receive.SenderClientId));
+            if (!result.Ok)
+                InteractRefusedRpc(result.Reason,
+                    RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+        }
+
+        [Rpc(SendTo.Server)]
+        void ToggleCircuitRpc(RpcParams rpcParams = default)
+        {
+            var result = _world.ToggleNearestCircuit(PlayerIdFor(rpcParams.Receive.SenderClientId));
+            if (!result.Ok)
+                InteractRefusedRpc(result.Reason,
+                    RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+        }
+
         [Rpc(SendTo.Server)]
         void ExtractRpc(RpcParams rpcParams = default)
         {
@@ -493,6 +527,36 @@ namespace ContainmentDetail.Runtime.Net
                     string id = d.Id.ToString();
                     live.Add(id);
                     _views.SyncDeployed(id, d.Position);
+                }
+
+            if (payload.Doors != null)
+            {
+                // Prediction must collide with what the server collides with.
+                // Geometry is static config; only openness crosses the wire.
+                var solids = new List<ContainmentDetail.Core.Sim.Aabb>();
+                foreach (var d in payload.Doors)
+                {
+                    string id = d.Id.ToString();
+                    live.Add(id);
+
+                    var solid = SimConfig.DoorSolidFor(id);
+                    _views.SyncDoor(id,
+                        (solid.MinX + solid.MaxX) / 2f, (solid.MinZ + solid.MaxZ) / 2f,
+                        solid.MaxX - solid.MinX, solid.MaxZ - solid.MinZ,
+                        d.Open);
+
+                    if (!d.Open) solids.Add(solid);
+                }
+                _prediction?.SetSolids(solids);
+            }
+
+            if (payload.Circuits != null)
+                foreach (var c in payload.Circuits)
+                {
+                    string id = c.Id.ToString();
+                    live.Add(id);
+                    if (SimConfig.SwitchPositionFor(id, out float sx, out float sz))
+                        _views.SyncSwitch(id, new Vector3(sx, 0f, sz), c.On);
                 }
 
             _views.Retain(live);
