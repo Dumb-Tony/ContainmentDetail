@@ -51,18 +51,27 @@ namespace ContainmentDetail.Core.Items
         /// <summary>Can be placed into the world and left there.</summary>
         public bool Deployable { get; }
 
+        /// <summary>
+        /// Core temperature this item emits when deployed; zero for cold
+        /// equipment. A quantity, so it belongs to data — the heat physics
+        /// (falloff, max-combining, the 40C gradient) stays in code.
+        /// </summary>
+        public float HeatOutputCelsius { get; }
+
         public ItemDefinition(
             string id,
             string displayName,
             ItemBulk bulk,
             ItemRole role,
-            bool deployable = false)
+            bool deployable = false,
+            float heatOutputCelsius = 0f)
         {
             Id = id;
             DisplayName = displayName;
             Bulk = bulk;
             Role = role;
             Deployable = deployable;
+            HeatOutputCelsius = heatOutputCelsius;
         }
     }
 }

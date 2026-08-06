@@ -22,6 +22,7 @@ namespace ContainmentDetail.Core.Items
         public const string ThermalImager = "thermal-imager";
         public const string TraumaKit = "trauma-kit";
         public const string PortableBarrier = "portable-barrier";
+        public const string ReinforcedTransitCase = "reinforced-transit-case";
 
         static Dictionary<string, ItemDefinition> Definitions = BuiltIns();
 
@@ -62,7 +63,8 @@ namespace ContainmentDetail.Core.Items
                     RemoteCamera, "Remote camera", ItemBulk.Compact, ItemRole.Detection, deployable: true),
 
                 [FloodlightTripod] = new ItemDefinition(
-                    FloodlightTripod, "Floodlight tripod", ItemBulk.Long, ItemRole.Containment, deployable: true),
+                    FloodlightTripod, "Floodlight tripod", ItemBulk.Long, ItemRole.Containment,
+                    deployable: true, heatOutputCelsius: 60f),
 
                 [ThermalImager] = new ItemDefinition(
                     ThermalImager, "Thermal imager", ItemBulk.General, ItemRole.Detection),
@@ -72,6 +74,9 @@ namespace ContainmentDetail.Core.Items
 
                 [PortableBarrier] = new ItemDefinition(
                     PortableBarrier, "Portable barrier", ItemBulk.General, ItemRole.Containment, deployable: true),
+
+                [ReinforcedTransitCase] = new ItemDefinition(
+                    ReinforcedTransitCase, "Reinforced transit case", ItemBulk.General, ItemRole.Containment, deployable: true),
             };
 
         public static bool TryGet(string id, out ItemDefinition definition) =>

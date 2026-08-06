@@ -42,6 +42,13 @@
       "bulk": "general",
       "role": "containment",
       "deployable": true
+    },
+    {
+      "id": "reinforced-transit-case",
+      "displayName": "Reinforced transit case",
+      "bulk": "general",
+      "role": "containment",
+      "deployable": true
     }
   ]
 }

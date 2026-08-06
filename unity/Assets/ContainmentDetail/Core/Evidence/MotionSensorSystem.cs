@@ -90,8 +90,19 @@ namespace ContainmentDetail.Core.Evidence
         /// <summary>
         /// Called once per simulation tick, after movement has been applied, so
         /// sensors observe the tick's final positions.
+        ///
+        /// The optional extra mover is the anomaly: to a motion sensor it is a
+        /// mover like any other, and the record it produces is byte-identical
+        /// in shape to one a player produces — no subject on the wire, which
+        /// is precisely the investigation game. Who tripped what lives in
+        /// provenance, server-side.
         /// </summary>
-        public void Step(int tick, IReadOnlyDictionary<string, PlayerState> players, EvidenceLedger ledger)
+        public void Step(
+            int tick,
+            IReadOnlyDictionary<string, PlayerState> players,
+            EvidenceLedger ledger,
+            string extraMoverId = null,
+            Vector3 extraMoverPosition = default)
         {
             // Who moved this tick. Sorted ids keep every downstream decision
             // independent of dictionary iteration order.
@@ -108,6 +119,19 @@ namespace ContainmentDetail.Core.Evidence
                 }
                 _lastPositions[pair.Key] = current;
             }
+
+            if (extraMoverId != null)
+            {
+                if (_lastPositions.TryGetValue(extraMoverId, out var last))
+                {
+                    float dx = extraMoverPosition.X - last.X;
+                    float dz = extraMoverPosition.Z - last.Z;
+                    if (dx * dx + dz * dz > MotionEpsilonMetres * MotionEpsilonMetres)
+                        moved.Add((extraMoverId, extraMoverPosition));
+                }
+                _lastPositions[extraMoverId] = extraMoverPosition;
+            }
+
             moved.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
 
             // Belt-and-braces sweep for departed players. ForgetPlayer is the
@@ -115,7 +139,7 @@ namespace ContainmentDetail.Core.Evidence
             // guard misses the remove-one-add-one case where counts are equal.
             var stale = new List<string>();
             foreach (var id in _lastPositions.Keys)
-                if (!players.ContainsKey(id)) stale.Add(id);
+                if (!players.ContainsKey(id) && id != extraMoverId) stale.Add(id);
             foreach (var id in stale) _lastPositions.Remove(id);
 
             foreach (var sensor in _sensors)

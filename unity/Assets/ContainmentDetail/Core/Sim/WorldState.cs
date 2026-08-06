@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Numerics;
+using ContainmentDetail.Core.Anomaly;
 using ContainmentDetail.Core.Evidence;
 using ContainmentDetail.Core.Items;
 
@@ -241,9 +242,22 @@ namespace ContainmentDetail.Core.Sim
                     carrier.Position.Z + forward.Z * SimConfig.CarryOffset);
             }
 
-            // Sensors observe the tick's final positions, after movement and
-            // carried-object follow have both settled.
-            _motionSensors.Step(_tick, _players, Evidence);
+            // The anomaly steps after all player-driven movement, on this
+            // tick's final heat picture.
+            if (_anomaly != null)
+            {
+                RebuildHeat();
+                var deployedList = new List<DeployedItemState>(_deployed.Values);
+                deployedList.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+                _anomaly.Step(_tick, _heat, deployedList, Pressure);
+            }
+
+            // Sensors observe the tick's final positions, after movement,
+            // carried-object follow AND the anomaly have all settled — an
+            // anomaly drifting through a sensor's radius is a mover like any
+            // other, which is exactly what makes it discoverable.
+            _motionSensors.Step(_tick, _players, Evidence,
+                _anomaly?.State.Id, _anomaly?.State.Position ?? default);
         }
 
         /* ---------------------------------------------------------------- *
@@ -360,6 +374,72 @@ namespace ContainmentDetail.Core.Sim
         /// nothing else does — no client message path reaches it.
         /// </summary>
         public EvidenceLedger Evidence { get; } = new EvidenceLedger();
+
+        /* ---------------------------------------------------------------- *
+         * The anomaly
+         * ---------------------------------------------------------------- */
+
+        AnomalySystem _anomaly;
+        readonly List<HeatSource> _heat = new List<HeatSource>();
+
+        /// <summary>GDD 5.4's director input. Server-only; never snapshotted.</summary>
+        public IncidentPressure Pressure { get; } = new IncidentPressure();
+
+        /// <summary>The running anomaly, or null. Server-side handle for tests and tooling.</summary>
+        public AnomalySystem Anomaly => _anomaly;
+
+        /// <summary>
+        /// Manifests an anomaly at the map's authored spawn. Explicit rather
+        /// than seeded, so every existing world stays anomaly-free until a
+        /// mission asks for one.
+        /// </summary>
+        public void LoadAnomaly(AnomalyDefinition definition, string instanceId = "anomaly-1")
+        {
+            _anomaly = new AnomalySystem(
+                definition,
+                instanceId,
+                new Vector3(SimConfig.AnomalySpawnX, 0f, SimConfig.AnomalySpawnZ));
+        }
+
+        /// <summary>
+        /// The thermal-visibility gate: true while at least one player carrying
+        /// a thermal imager is within thermal range. This is the whole policy
+        /// that decides whether the anomaly replicates — coverage is a role
+        /// someone has to hold, not a rendering feature.
+        /// </summary>
+        public bool AnomalyOnThermal()
+        {
+            if (_anomaly == null) return false;
+            foreach (var player in _players.Values)
+            {
+                if (!player.Inventory.Contains(ItemCatalog.ThermalImager)) continue;
+                if (Movement.DistanceXZ(player.Position, _anomaly.State.Position) <= SimConfig.ThermalRangeMetres)
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>Players and hot deployed items, sorted by id for determinism.</summary>
+        void RebuildHeat()
+        {
+            _heat.Clear();
+
+            foreach (var player in _players.Values)
+                _heat.Add(new HeatSource(
+                    player.Id, player.Position,
+                    SimConfig.BodyHeatC, SimConfig.BodyHeatCoreRadius, SimConfig.BodyHeatFalloffRadius));
+
+            foreach (var item in _deployed.Values)
+            {
+                var definition = ItemCatalog.Get(item.DefinitionId);
+                if (definition == null || definition.HeatOutputCelsius <= 0f) continue;
+                _heat.Add(new HeatSource(
+                    item.Id, item.Position,
+                    definition.HeatOutputCelsius, SimConfig.FloodlightCoreRadius, SimConfig.FloodlightFalloffRadius));
+            }
+
+            _heat.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+        }
 
         int _nextDeployedId;
 
@@ -552,6 +632,7 @@ namespace ContainmentDetail.Core.Sim
                 Deployed = deployed,
                 Doors = doors,
                 Circuits = circuits,
+                Anomaly = _anomaly?.State.Copy(),
                 Inventories = inventories,
             };
         }

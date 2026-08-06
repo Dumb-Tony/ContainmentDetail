@@ -1,0 +1,211 @@
+using System.Collections.Generic;
+using System.Numerics;
+using ContainmentDetail.Core.Sim;
+
+namespace ContainmentDetail.Core.Anomaly
+{
+    /// <summary>
+    /// Runs one anomaly: drift movement, then trigger evaluation, once per
+    /// simulation tick. Everything but <see cref="State"/> is server-private —
+    /// counters, targets, the bank-contact point and the transition log are
+    /// exactly the internals a hostile client must not see.
+    ///
+    /// The evaluation contract, tested rather than commented: triggers are
+    /// evaluated in authored order; each keeps a consecutive-satisfied-tick
+    /// counter; the first counter to reach its window fires; at most one
+    /// transition per tick; ALL counters reset on any transition. A wildcard
+    /// from-state means any state except the trigger's own target and any
+    /// Contained-kind state — without that exclusion, heat-wall or
+    /// gradient-lost could yank a contained anomaly back out of its case.
+    /// </summary>
+    public sealed class AnomalySystem
+    {
+        public readonly struct Transition
+        {
+            public readonly int Tick;
+            public readonly string TriggerId;
+            public readonly string FromStateId;
+            public readonly string ToStateId;
+
+            public Transition(int tick, string triggerId, string fromStateId, string toStateId)
+            {
+                Tick = tick;
+                TriggerId = triggerId;
+                FromStateId = fromStateId;
+                ToStateId = toStateId;
+            }
+        }
+
+        readonly AnomalyDefinition _definition;
+        readonly int[] _counters;
+        readonly List<Transition> _transitions = new List<Transition>();
+
+        Vector3 _bankContactPoint;
+        Vector3 _lastRefusedCandidate;
+        bool _advanceRefusedThisTick;
+
+        public AnomalySystem(AnomalyDefinition definition, string instanceId, Vector3 spawnPosition)
+        {
+            _definition = definition;
+            _counters = new int[definition.Triggers.Count];
+
+            var initial = definition.States[0];
+            State = new AnomalyState
+            {
+                Id = instanceId,
+                DefinitionId = definition.Id,
+                Position = spawnPosition,
+                StateId = initial.Id,
+                Kind = initial.Kind,
+            };
+        }
+
+        /// <summary>Replicable truth. Everything else in here stays server-side.</summary>
+        public AnomalyState State { get; }
+
+        /// <summary>Whether the last Step changed the position — feeds motion sensors.</summary>
+        public bool MovedThisTick { get; private set; }
+
+        /// <summary>Server-only history, for tests and the debrief.</summary>
+        public IReadOnlyList<Transition> Transitions => _transitions;
+
+        public void Step(
+            int tick,
+            IReadOnlyList<HeatSource> heat,
+            IReadOnlyList<DeployedItemState> deployed,
+            IncidentPressure pressure)
+        {
+            _advanceRefusedThisTick = false;
+            MovedThisTick = false;
+
+            Drift(heat);
+
+            var context = new AnomalySenseContext(heat, deployed, _advanceRefusedThisTick, _bankContactPoint);
+            EvaluateTriggers(tick, context, pressure);
+        }
+
+        void Drift(IReadOnlyList<HeatSource> heat)
+        {
+            float speed = CurrentStateDef().SpeedMps;
+            if (speed <= 0f) return;
+
+            if (!HeatField.TryStrongest(State.Position, heat, out var target)) return;
+
+            var toTarget = new Vector3(
+                target.Position.X - State.Position.X, 0f, target.Position.Z - State.Position.Z);
+            float distance = Movement.DistanceXZ(State.Position, target.Position);
+            if (distance < 0.05f) return;
+
+            float step = speed * SimConfig.TickSeconds;
+            float nx = toTarget.X / distance;
+            float nz = toTarget.Z / distance;
+
+            // Per-axis, exactly Movement.ApplyMoveIntent's shape: an axis whose
+            // candidate would stand in >= GradientBlockC heat is refused, so the
+            // draught slides along a fence line instead of sticking to it — the
+            // authored "frost edge stops dead in a straight line", mechanical.
+            //
+            // It does NOT consult the shared solids list: doors and walls do not
+            // stop it (the crew sealed the plant room and it reached the
+            // stairwell anyway). That is load-bearing — if doors trapped it, a
+            // two-door pincer would replace the heat fence as the procedure.
+            float nextX = Movement.Clamp(
+                State.Position.X + nx * step, -SimConfig.PlayerLimit, SimConfig.PlayerLimit);
+            var candidateX = new Vector3(nextX, 0f, State.Position.Z);
+            if (HeatField.SampleC(candidateX, heat) >= _definition.GradientBlockC)
+            {
+                nextX = State.Position.X;
+                _advanceRefusedThisTick = true;
+                _lastRefusedCandidate = candidateX;
+            }
+
+            float nextZ = Movement.Clamp(
+                State.Position.Z + nz * step, -SimConfig.PlayerLimit, SimConfig.PlayerLimit);
+            var candidateZ = new Vector3(nextX, 0f, nextZ);
+            if (HeatField.SampleC(candidateZ, heat) >= _definition.GradientBlockC)
+            {
+                nextZ = State.Position.Z;
+                _advanceRefusedThisTick = true;
+                _lastRefusedCandidate = candidateZ;
+            }
+
+            if (nextX != State.Position.X || nextZ != State.Position.Z)
+            {
+                State.Position = new Vector3(nextX, 0f, nextZ);
+                MovedThisTick = true;
+            }
+        }
+
+        void EvaluateTriggers(int tick, in AnomalySenseContext context, IncidentPressure pressure)
+        {
+            for (int i = 0; i < _definition.Triggers.Count; i++)
+            {
+                var trigger = _definition.Triggers[i];
+
+                if (!Eligible(trigger))
+                {
+                    _counters[i] = 0;
+                    continue;
+                }
+
+                if (!TriggerSenses.Evaluate(trigger.When, State, context))
+                {
+                    // Consecutive ticks, never cumulative — a counter that
+                    // survives absence is a haunted counter.
+                    _counters[i] = 0;
+                    continue;
+                }
+
+                _counters[i]++;
+                if (_counters[i] < trigger.WindowTicks) continue;
+
+                Fire(tick, trigger, pressure);
+                return; // at most one transition per tick
+            }
+        }
+
+        bool Eligible(AnomalyTriggerDef trigger)
+        {
+            if (trigger.FromStateId != null) return State.StateId == trigger.FromStateId;
+
+            // Wildcard: anywhere except the target itself and containment.
+            if (State.StateId == trigger.ToStateId) return false;
+            return State.Kind != AnomalyStateKind.Contained;
+        }
+
+        void Fire(int tick, AnomalyTriggerDef trigger, IncidentPressure pressure)
+        {
+            string from = State.StateId;
+            var target = StateDef(trigger.ToStateId);
+
+            // Banking remembers where the WALL was, not where the anomaly
+            // stood: the refused candidate — the point it tried to occupy and
+            // could not. Its own position necessarily samples below the block
+            // threshold (that is why it may stand there), so sampling it would
+            // make gradient-lost start counting the moment it banks and the
+            // fence self-release on schedule. The keystone breach test caught
+            // exactly that.
+            if (target.Kind == AnomalyStateKind.Vulnerable)
+                _bankContactPoint = _advanceRefusedThisTick || _lastRefusedCandidate != default
+                    ? _lastRefusedCandidate
+                    : State.Position;
+
+            State.StateId = target.Id;
+            State.Kind = target.Kind;
+
+            pressure.Add(trigger.PressureDelta);
+            _transitions.Add(new Transition(tick, trigger.Id, from, target.Id));
+
+            for (int i = 0; i < _counters.Length; i++) _counters[i] = 0;
+        }
+
+        AnomalyStateDef CurrentStateDef() => StateDef(State.StateId);
+
+        AnomalyStateDef StateDef(string id)
+        {
+            for (int i = 0; i < _definition.States.Count; i++)
+                if (_definition.States[i].Id == id) return _definition.States[i];
+            return _definition.States[0];
+        }
+    }
+}

@@ -147,6 +147,9 @@ namespace ContainmentDetail.Core.Sim
         public IReadOnlyList<DoorState> Doors;
         public IReadOnlyList<CircuitState> Circuits;
 
+        /// <summary>The anomaly's replicable truth, or null when none is loaded.</summary>
+        public Anomaly.AnomalyState Anomaly;
+
         /// <summary>What each player is carrying, keyed by player id.</summary>
         public IReadOnlyDictionary<string, IReadOnlyList<string>> Inventories;
     }

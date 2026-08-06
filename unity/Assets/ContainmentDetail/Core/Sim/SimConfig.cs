@@ -63,6 +63,30 @@ namespace ContainmentDetail.Core.Sim
         public static Aabb DoorSolidFor(string doorId) =>
             doorId == Door1Id ? Door1Solid : default;
 
+        /// <summary>
+        /// The heat model. Players are warm; floodlights are hot; only
+        /// floodlights clear the 40C gradient an anomaly refuses to cross —
+        /// 37 &lt; 40 is a rule, not a tuning accident, or a wall of bodies
+        /// would replace the fence as the containment procedure.
+        /// </summary>
+        public const float AmbientC = 10f;
+        public const float BodyHeatC = 37f;
+        public const float BodyHeatCoreRadius = 0.3f;
+        public const float BodyHeatFalloffRadius = 1.5f;
+        public const float FloodlightCoreRadius = 1.0f;
+        public const float FloodlightFalloffRadius = 3.0f;
+
+        /// <summary>How close a thermal-imager carrier must be for the anomaly to be on thermal.</summary>
+        public const float ThermalRangeMetres = 15f;
+
+        /// <summary>
+        /// Where a loaded anomaly manifests. Map data, not anomaly data — the
+        /// definition must never know the map. North-west, more than the
+        /// 12m wake radius from the spawn at the origin.
+        /// </summary>
+        public const float AnomalySpawnX = -9f;
+        public const float AnomalySpawnZ = 9f;
+
         public static bool SwitchPositionFor(string circuitId, out float x, out float z)
         {
             if (circuitId == Circuit1Id)
