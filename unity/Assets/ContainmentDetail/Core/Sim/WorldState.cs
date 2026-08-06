@@ -19,12 +19,7 @@ namespace ContainmentDetail.Core.Sim
     /// </summary>
     public sealed class WorldState
     {
-        static readonly Vector3[] InitialCratePositions =
-        {
-            new Vector3(3f, 0f, 2f),
-            new Vector3(-4f, 0f, -3f),
-            new Vector3(0f, 0f, 6f),
-        };
+        readonly MapDefinition _map;
 
         readonly Dictionary<string, PlayerState> _players = new Dictionary<string, PlayerState>();
         readonly Dictionary<string, CrateState> _crates = new Dictionary<string, CrateState>();
@@ -54,21 +49,34 @@ namespace ContainmentDetail.Core.Sim
 
         int _tick;
 
-        public WorldState()
+        /// <summary>The arena: the deterministic physics fixture every systems test stands on.</summary>
+        public WorldState() : this(Maps.Arena) { }
+
+        /// <summary>
+        /// A world seeded from a map. Injection at construction, never a
+        /// post-hoc LoadMap — crates, doors and circuits seed here, and
+        /// swapping a live map would strand all of them.
+        /// </summary>
+        public WorldState(MapDefinition map)
         {
-            for (int i = 0; i < InitialCratePositions.Length; i++)
+            _map = map;
+
+            for (int i = 0; i < map.CratePositions.Count; i++)
             {
                 string id = $"crate-{i + 1}";
                 _crates[id] = new CrateState
                 {
                     Id = id,
-                    Position = InitialCratePositions[i],
+                    Position = map.CratePositions[i],
                     HeldBy = null,
                 };
             }
 
             SeedInfrastructure();
         }
+
+        /// <summary>The map this world runs. Geometry both ends compile; never wire data.</summary>
+        public MapDefinition Map => _map;
 
         public int Tick => _tick;
         public int PlayerCount => _players.Count;
@@ -79,7 +87,7 @@ namespace ContainmentDetail.Core.Sim
             {
                 Id = id,
                 Name = name,
-                Position = Vector3.Zero,
+                Position = _map.Spawn,
                 Yaw = 0f,
                 Carrying = null,
             };
@@ -178,10 +186,23 @@ namespace ContainmentDetail.Core.Sim
         /// never against one the client supplied (GDD 20.9: validate distance,
         /// ownership, and state prerequisites).
         /// </summary>
+        /// <summary>
+        /// The one refusal every verb shares: a downed operative can speak
+        /// (GDD 9.5), but their hands do nothing until a teammate kneels.
+        /// Server-side, like every other state prerequisite (GDD 20.9).
+        /// </summary>
+        static InteractResult RefuseIfDowned(PlayerState player) =>
+            player.LifeState == PlayerLifeState.Downed
+                ? new InteractResult(false, "you are down")
+                : default;
+
         public InteractResult Interact(string id)
         {
             if (!_players.TryGetValue(id, out var player))
                 return new InteractResult(false, "unknown player");
+
+            var downed = RefuseIfDowned(player);
+            if (downed.Reason != null) return downed;
 
             if (player.Carrying != null)
             {
@@ -337,30 +358,37 @@ namespace ContainmentDetail.Core.Sim
 
         void SeedInfrastructure()
         {
-            _circuits.Add(new CircuitState
-            {
-                Id = SimConfig.Circuit1Id,
-                On = false,
-                SwitchPosition = new Vector3(SimConfig.Circuit1SwitchX, 0f, SimConfig.Circuit1SwitchZ),
-            });
+            foreach (var circuit in _map.Circuits)
+                _circuits.Add(new CircuitState
+                {
+                    Id = circuit.Id,
+                    On = circuit.InitiallyOn,
+                    SwitchPosition = new Vector3(circuit.SwitchX, 0f, circuit.SwitchZ),
+                });
 
-            // Closed and unpowered: restoring the circuit before the door will
-            // move is the GDD's "restore utilities" beat in miniature.
-            _doors.Add(new DoorState
-            {
-                Id = SimConfig.Door1Id,
-                Open = false,
-                CircuitId = SimConfig.Circuit1Id,
-            });
+            // The arena's door starts closed and unpowered: restoring the
+            // circuit before the door will move is the GDD's "restore
+            // utilities" beat in miniature. Maps author their own openings.
+            foreach (var door in _map.Doors)
+                _doors.Add(new DoorState
+                {
+                    Id = door.Id,
+                    Open = door.InitiallyOpen,
+                    CircuitId = door.CircuitId,
+                });
 
             RebuildSolids();
         }
 
         void RebuildSolids()
         {
+            // Statics first, always, in map order; closed doors append behind
+            // them. The stable prefix is what lets the networked client cache
+            // the static half and rebuild only the door tail per snapshot.
             _solids.Clear();
+            foreach (var solid in _map.StaticSolids) _solids.Add(solid);
             foreach (var door in _doors)
-                if (!door.Open) _solids.Add(SimConfig.DoorSolidFor(door.Id));
+                if (!door.Open) _solids.Add(_map.DoorSolidFor(door.Id));
         }
 
         /// <summary>
@@ -374,11 +402,14 @@ namespace ContainmentDetail.Core.Sim
             if (!_players.TryGetValue(playerId, out var player))
                 return new InteractResult(false, "unknown player");
 
+            var doorDowned = RefuseIfDowned(player);
+            if (doorDowned.Reason != null) return doorDowned;
+
             DoorState nearest = null;
             float nearestDistance = SimConfig.InteractRange;
             foreach (var door in _doors)
             {
-                var solid = SimConfig.DoorSolidFor(door.Id);
+                var solid = _map.DoorSolidFor(door.Id);
                 var centre = new Vector3(
                     (solid.MinX + solid.MaxX) / 2f, 0f, (solid.MinZ + solid.MaxZ) / 2f);
                 float distance = Movement.DistanceXZ(player.Position, centre);
@@ -405,6 +436,9 @@ namespace ContainmentDetail.Core.Sim
         {
             if (!_players.TryGetValue(playerId, out var player))
                 return new InteractResult(false, "unknown player");
+
+            var circuitDowned = RefuseIfDowned(player);
+            if (circuitDowned.Reason != null) return circuitDowned;
 
             CircuitState nearest = null;
             float nearestDistance = SimConfig.InteractRange;
@@ -444,6 +478,9 @@ namespace ContainmentDetail.Core.Sim
             if (!_players.TryGetValue(medicId, out var medic))
                 return new InteractResult(false, "unknown player");
 
+            var medicDowned = RefuseIfDowned(medic);
+            if (medicDowned.Reason != null) return medicDowned;
+
             if (medic.TreatingTargetId != null)
                 return new InteractResult(false, "already treating");
 
@@ -456,7 +493,10 @@ namespace ContainmentDetail.Core.Sim
             if (Movement.DistanceXZ(medic.Position, target.Position) > SimConfig.InteractRange)
                 return new InteractResult(false, "out of range");
 
-            if (!HealthSystem.HasUnstabilized(target))
+            // A downed teammate is ALWAYS treatable — even with every
+            // condition stabilized (a third contact clamps without clearing
+            // stabilization), or a downed operative could be unrevivable.
+            if (target.LifeState != PlayerLifeState.Downed && !HealthSystem.HasUnstabilized(target))
                 return new InteractResult(false, "nothing to stabilize");
 
             medic.TreatingTargetId = targetId;
@@ -478,7 +518,8 @@ namespace ContainmentDetail.Core.Sim
             foreach (var pair in _players)
             {
                 if (pair.Key == medicId) continue;
-                if (!HealthSystem.HasUnstabilized(pair.Value)) continue;
+                if (pair.Value.LifeState != PlayerLifeState.Downed &&
+                    !HealthSystem.HasUnstabilized(pair.Value)) continue;
 
                 float distance = Movement.DistanceXZ(medic.Position, pair.Value.Position);
                 if (distance > nearestDistance) continue;
@@ -529,10 +570,13 @@ namespace ContainmentDetail.Core.Sim
                 if (--medic.TreatTicksRemaining > 0) continue;
 
                 // Completion. A second medic finishing the same target this
-                // tick finds nothing unstabilized and keeps their kit.
-                if (HealthSystem.HasUnstabilized(target))
+                // tick finds nothing left to do and keeps their kit. Revive
+                // covers both cases: a downed target stands back up
+                // stabilized; a standing one just stabilizes.
+                if (target.LifeState == PlayerLifeState.Downed ||
+                    HealthSystem.HasUnstabilized(target))
                 {
-                    HealthSystem.StabilizeAll(target);
+                    HealthSystem.Revive(target);
                     medic.Inventory.Remove(ItemCatalog.TraumaKit);
 
                     Evidence.Append(
@@ -576,10 +620,7 @@ namespace ContainmentDetail.Core.Sim
         /// </summary>
         public void LoadAnomaly(AnomalyDefinition definition, string instanceId = "anomaly-1")
         {
-            _anomaly = new AnomalySystem(
-                definition,
-                instanceId,
-                new Vector3(SimConfig.AnomalySpawnX, 0f, SimConfig.AnomalySpawnZ));
+            _anomaly = new AnomalySystem(definition, instanceId, _map.AnomalySpawn);
         }
 
         /// <summary>
@@ -647,6 +688,9 @@ namespace ContainmentDetail.Core.Sim
             if (!_players.TryGetValue(playerId, out var player))
                 return new InteractResult(false, "unknown player");
 
+            var deployDowned = RefuseIfDowned(player);
+            if (deployDowned.Reason != null) return deployDowned;
+
             if (!ItemCatalog.TryGet(itemId, out var definition))
                 return new InteractResult(false, "unknown item");
 
@@ -656,15 +700,24 @@ namespace ContainmentDetail.Core.Sim
             if (!player.Inventory.Contains(itemId))
                 return new InteractResult(false, "not carrying that");
 
-            player.Inventory.Remove(itemId);
-
             var forward = Movement.ForwardFromYaw(player.Yaw);
-            string id = $"deployed-{++_nextDeployedId}";
 
             var deployedPosition = new Vector3(
                 player.Position.X + forward.X * DeployOffset,
                 0f,
                 player.Position.Z + forward.Z * DeployOffset);
+
+            // A tripod cannot stand inside a wall. Interior maps made this a
+            // real claim to refuse — before them, nothing solid was ever a
+            // metre in front of anyone (the map panel's ride-along finding).
+            // Checked BEFORE the item leaves the inventory: a refusal must
+            // never cost equipment.
+            foreach (var solid in _solids)
+                if (solid.OverlapsCircle(deployedPosition, 0.25f))
+                    return new InteractResult(false, "blocked");
+
+            player.Inventory.Remove(itemId);
+            string id = $"deployed-{++_nextDeployedId}";
 
             _deployed[id] = new DeployedItemState
             {
@@ -692,6 +745,9 @@ namespace ContainmentDetail.Core.Sim
         {
             if (!_players.TryGetValue(playerId, out var player))
                 return new InteractResult(false, "unknown player");
+
+            var retrieveDowned = RefuseIfDowned(player);
+            if (retrieveDowned.Reason != null) return retrieveDowned;
 
             if (!_deployed.TryGetValue(deployedId ?? string.Empty, out var item))
                 return new InteractResult(false, "no such deployment");
@@ -746,12 +802,13 @@ namespace ContainmentDetail.Core.Sim
         /// </summary>
         public bool MissionComplete => _players.Count == 0 && _extracted.Count > 0;
 
-        public static bool InExtractionZone(Vector3 position)
-        {
-            float dx = position.X - SimConfig.ExtractionX;
-            float dz = position.Z - SimConfig.ExtractionZ;
-            return dx * dx + dz * dz <= SimConfig.ExtractionRadius * SimConfig.ExtractionRadius;
-        }
+        /// <summary>
+        /// Arena-only compatibility shim for existing callers; the world
+        /// itself asks its map. Flagged for retirement once every caller
+        /// reads <see cref="Map"/>.
+        /// </summary>
+        public static bool InExtractionZone(Vector3 position) =>
+            Maps.Arena.InExtractionZone(position);
 
         /// <summary>
         /// Leaves the field, if the player is actually standing in the zone.
@@ -772,7 +829,10 @@ namespace ContainmentDetail.Core.Sim
             if (!_players.TryGetValue(playerId, out var player))
                 return new InteractResult(false, "unknown player");
 
-            if (!InExtractionZone(player.Position))
+            var extractDowned = RefuseIfDowned(player);
+            if (extractDowned.Reason != null) return extractDowned;
+
+            if (!_map.InExtractionZone(player.Position))
                 return new InteractResult(false, "not in the extraction zone");
 
             RemovePlayer(playerId);

@@ -345,12 +345,14 @@ namespace ContainmentDetail.Core.Tests
             Assert.That(player.MoveSpeedPct, Is.EqualTo(50), "knife-edge above the hunter");
             Assert.That(pressure.Value, Is.EqualTo(4));
 
-            // Third: the clamp. Severity holds, the tick refreshes, pressure
-            // spikes harder — the pinned rung where 9.5's Downed later lands.
+            // Third: the clamp — and the rung where 9.5 attaches. Severity
+            // holds, the tick refreshes, pressure spikes harder, and the
+            // operative goes down: the speed law reads zero, not fifty.
             HealthSystem.ApplyContacts(300, contacts, definition, "anomaly-1", players, ledger, pressure);
             Assert.That(player.Conditions[0].Severity, Is.EqualTo(ConditionSeverity.Critical));
             Assert.That(player.Conditions[0].AppliedTick, Is.EqualTo(300));
-            Assert.That(player.MoveSpeedPct, Is.EqualTo(50));
+            Assert.That(player.LifeState, Is.EqualTo(PlayerLifeState.Downed));
+            Assert.That(player.MoveSpeedPct, Is.Zero);
             Assert.That(pressure.Value, Is.EqualTo(7));
         }
 
@@ -559,6 +561,107 @@ namespace ContainmentDetail.Core.Tests
             Assert.That(medic.TreatingTargetId, Is.Null,
                 "the channel names a person, and the person is gone");
             Assert.That(medic.Inventory.Contains(ItemCatalog.TraumaKit), Is.True);
+        }
+
+        /* -------------------------------------------------------------- *
+         * Downed and rescue (GDD 9.5)
+         * -------------------------------------------------------------- */
+
+        [Test]
+        public void AThirdContactDownsTheOperativeAndZeroesTheLaw()
+        {
+            var players = OnePlayer(out var player);
+            var ledger = new EvidenceLedger();
+            var pressure = new IncidentPressure();
+            var definition = ChillWisp();
+            var contacts = new List<AnomalyContact> { new AnomalyContact("p1", "chill-contact") };
+
+            HealthSystem.ApplyContacts(100, contacts, definition, "anomaly-1", players, ledger, pressure);
+            HealthSystem.ApplyContacts(200, contacts, definition, "anomaly-1", players, ledger, pressure);
+            Assert.That(player.LifeState, Is.EqualTo(PlayerLifeState.Active),
+                "two contacts hurt; they do not down");
+
+            HealthSystem.ApplyContacts(300, contacts, definition, "anomaly-1", players, ledger, pressure);
+            Assert.That(player.LifeState, Is.EqualTo(PlayerLifeState.Downed),
+                "the third-contact clamp is where 9.5 attaches");
+            Assert.That(player.MoveSpeedPct, Is.Zero, "downed is absolute");
+        }
+
+        [Test]
+        public void ANonCompoundingCapabilityNeverDowns()
+        {
+            var players = OnePlayer(out var player);
+            var ledger = new EvidenceLedger();
+            var pressure = new IncidentPressure();
+            var definition = ChillWisp(compounding: false);
+            var contacts = new List<AnomalyContact> { new AnomalyContact("p1", "chill-contact") };
+
+            for (int i = 0; i < 5; i++)
+                HealthSystem.ApplyContacts(100 * (i + 1), contacts, definition, "anomaly-1", players, ledger, pressure);
+
+            Assert.That(player.LifeState, Is.EqualTo(PlayerLifeState.Active),
+                "a capability that cannot worsen cannot down");
+        }
+
+        [Test]
+        public void ADownedOperativeMovesNowhereAndEveryVerbRefuses()
+        {
+            var world = new WorldState();
+            var player = world.AddPlayer("p1", "op");
+            world.GiveItem("p1", ItemCatalog.TraumaKit);
+            player.Conditions.Add(new ConditionState
+            {
+                Kind = ConditionKind.MobilityInjury, Severity = ConditionSeverity.Critical,
+                SourceId = "test",
+            });
+            player.LifeState = PlayerLifeState.Downed;
+            HealthSystem.Recompute(player);
+
+            var start = player.Position;
+            world.SetInput("p1", new InputCommand(1, 0f, 1f, 0f));
+            world.Step(Dt);
+            Assert.That(player.Position.Z, Is.EqualTo(start.Z),
+                "the zero law makes downed movement a no-op, prediction-free");
+
+            Assert.That(world.Interact("p1").Reason, Is.EqualTo("you are down"));
+            Assert.That(world.Deploy("p1", ItemCatalog.MotionSensor).Reason, Is.EqualTo("you are down"));
+            Assert.That(world.Extract("p1").Reason, Is.EqualTo("you are down"));
+            Assert.That(world.ToggleNearestDoor("p1").Reason, Is.EqualTo("you are down"));
+            Assert.That(world.ToggleNearestCircuit("p1").Reason, Is.EqualTo("you are down"));
+            Assert.That(world.BeginTreat("p1", "p1").Reason, Is.EqualTo("you are down"),
+                "a downed medic cannot kneel over themselves — rescue is a teammate's verb");
+        }
+
+        [Test]
+        public void AKneelingTeammateRevivesTheDowned()
+        {
+            var world = new WorldState();
+            world.AddPlayer("medic", "m");
+            var target = world.AddPlayer("p2", "op");
+            world.GiveItem("medic", ItemCatalog.TraumaKit);
+
+            // Downed with every condition STABILIZED — the nastiest case: a
+            // third contact clamps without clearing stabilization, and a
+            // treat gate that only looks for unstabilized conditions would
+            // make them unrevivable forever.
+            target.Conditions.Add(new ConditionState
+            {
+                Kind = ConditionKind.MobilityInjury, Severity = ConditionSeverity.Critical,
+                SourceId = "test", Stabilized = true,
+            });
+            target.LifeState = PlayerLifeState.Downed;
+            HealthSystem.Recompute(target);
+            target.Position = new Vector3(1f, 0f, 0f);
+
+            Assert.That(world.BeginTreat("medic", "p2").Ok, Is.True,
+                "a downed teammate is always treatable");
+            for (int i = 0; i < SimConfig.TreatChannelTicks; i++) world.Step(Dt);
+
+            Assert.That(target.LifeState, Is.EqualTo(PlayerLifeState.Active), "the kneel must revive");
+            Assert.That(target.MoveSpeedPct, Is.EqualTo(65),
+                "revived means stabilized-Critical, not healthy");
+            Assert.That(world.PlayerFor("medic").Inventory.Contains(ItemCatalog.TraumaKit), Is.False,
+                "a revive consumes the kit like any treatment");
         }
 
         /* -------------------------------------------------------------- *

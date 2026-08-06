@@ -29,6 +29,18 @@ namespace ContainmentDetail.Core.Sim
     }
 
     /// <summary>
+    /// GDD 9.5's downed state — the socket the injury verdict reserved, now
+    /// occupied. Downed is not death: the operative is present, communicable,
+    /// and revivable by a teammate's kneel. Missing and Dead wait for the
+    /// systems that can do them justice.
+    /// </summary>
+    public enum PlayerLifeState : byte
+    {
+        Active = 0,
+        Downed = 1,
+    }
+
+    /// <summary>
     /// One injury on one player. SourceId ("graybox-draught:chill-contact")
     /// is SERVER-PRIVATE provenance — it never crosses the wire, for the same
     /// reason AnomalySnap withholds the definition id: a memory-reading
@@ -145,6 +157,13 @@ namespace ContainmentDetail.Core.Sim
                         tick);
                 }
 
+                // The third-contact rung: a compounding capability landing on
+                // a victim it can no longer worsen downs them. The injury
+                // verdict pinned this exact transition when it ruled Downed
+                // out of that slice — the clamp was always where 9.5 attaches.
+                if (capability.Compounding && !anyWorsened)
+                    player.LifeState = PlayerLifeState.Downed;
+
                 pressure.Add(anyWorsened
                     ? SimConfig.ContactPressureDelta
                     : SimConfig.ClampedContactPressureDelta);
@@ -163,6 +182,16 @@ namespace ContainmentDetail.Core.Sim
         /// </summary>
         public static void Recompute(PlayerState player)
         {
+            // Downed is absolute: the operative is on the floor. Zero is what
+            // makes the state prediction-free — the client predicts movement
+            // for their inputs and the speed law makes every one a no-op,
+            // identically on both ends.
+            if (player.LifeState == PlayerLifeState.Downed)
+            {
+                player.MoveSpeedPct = 0;
+                return;
+            }
+
             int pct = player.Carrying != null ? SimConfig.CarrySpeedPct : SimConfig.HealthyPct;
             foreach (var condition in player.Conditions)
             {
@@ -193,6 +222,18 @@ namespace ContainmentDetail.Core.Sim
         {
             foreach (var condition in player.Conditions) condition.Stabilized = true;
             Recompute(player);
+        }
+
+        /// <summary>
+        /// A completed kneel over a downed operative stands them back up —
+        /// stabilized, never whole: every condition persists at its severity
+        /// and the speed law lands wherever the stabilized tiers put it.
+        /// Idempotent on the already-standing.
+        /// </summary>
+        public static void Revive(PlayerState player)
+        {
+            player.LifeState = PlayerLifeState.Active;
+            StabilizeAll(player);
         }
 
         public static bool HasUnstabilized(PlayerState player)

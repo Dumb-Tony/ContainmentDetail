@@ -94,6 +94,9 @@ namespace ContainmentDetail.Runtime
                         builder.AppendLine($"  {i + 1}. {items[i]}");
                 }
 
+                if (player.LifeState == PlayerLifeState.Downed)
+                    builder.AppendLine("DOWN — a teammate must kneel beside you (solo: this run is over)");
+
                 if (player.Carrying != null)
                     builder.AppendLine($"Hands: {player.Carrying} (carry law {SimConfig.CarrySpeedPct}%)");
 

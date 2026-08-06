@@ -45,12 +45,25 @@ namespace ContainmentDetail.Runtime
         public Transform Find(string id) =>
             _views.TryGetValue(id, out var view) ? view : null;
 
-        public void SyncPlayer(string id, Vector3 position, float yaw)
+        static readonly Color PlayerDownedColour = new Color(0.20f, 0.42f, 0.45f);
+
+        public void SyncPlayer(string id, Vector3 position, float yaw, bool downed = false)
         {
             var view = ViewFor(id, PrimitiveType.Capsule,
                 new Vector3(0.7f, 0.9f, 0.7f), PlayerColour);
-            view.position = position + Vector3.up * 0.9f;
+
+            // A downed operative reads at a glance: low, flat, dim. Scale is
+            // reasserted every sync because the same view flips between
+            // standing and down as treatment lands.
+            view.localScale = downed
+                ? new Vector3(0.7f, 0.25f, 0.7f)
+                : new Vector3(0.7f, 0.9f, 0.7f);
+            view.position = position + Vector3.up * (downed ? 0.25f : 0.9f);
             view.rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
+
+            var renderer = view.GetComponent<MeshRenderer>();
+            if (renderer != null)
+                renderer.material.color = downed ? PlayerDownedColour : PlayerColour;
         }
 
         public void SyncCrate(string id, Vector3 position, bool held)

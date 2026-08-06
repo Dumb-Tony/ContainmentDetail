@@ -65,6 +65,12 @@ namespace ContainmentDetail.Core.Sim
         /// <summary>GDD 9.3 conditions. Snapshots copy the contents separately, like Inventory.</summary>
         public readonly List<ConditionState> Conditions = new List<ConditionState>();
 
+        /// <summary>
+        /// GDD 9.5. Downed refuses every verb server-side and zeroes the
+        /// speed law; a teammate's kneel revives. Set only by HealthSystem.
+        /// </summary>
+        public PlayerLifeState LifeState = PlayerLifeState.Active;
+
         /// <summary>Treatment channel target, or null. Server-private; never replicated.</summary>
         public string TreatingTargetId;
 
@@ -86,6 +92,7 @@ namespace ContainmentDetail.Core.Sim
             Yaw = Yaw,
             Carrying = Carrying,
             MoveSpeedPct = MoveSpeedPct,
+            LifeState = LifeState,
         };
     }
 

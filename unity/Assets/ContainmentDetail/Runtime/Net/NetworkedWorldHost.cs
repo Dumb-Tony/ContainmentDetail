@@ -219,6 +219,7 @@ namespace ContainmentDetail.Runtime.Net
                     Inventory = carried,
                     MoveSpeedPct = p.MoveSpeedPct,
                     HazardProximity = HazardProximityFor(p.Position, snapshot.Anomaly),
+                    LifeState = (byte)p.LifeState,
                     Conditions = conditions,
                 };
             }
@@ -369,7 +370,7 @@ namespace ContainmentDetail.Runtime.Net
             if (_extractedPlayers.Contains(id)) return;
 
             var p = _prediction.Predicted;
-            _views.SyncPlayer(id, new Vector3(p.X, p.Y, p.Z), yaw);
+            _views.SyncPlayer(id, new Vector3(p.X, p.Y, p.Z), yaw, LocalDowned);
         }
 
         /// <summary>Requests a grab or release. The server decides whether it happens.</summary>
@@ -447,6 +448,9 @@ namespace ContainmentDetail.Runtime.Net
 
         /// <summary>The local player's hazard band, from the last snapshot.</summary>
         public byte LocalHazardProximity { get; private set; }
+
+        /// <summary>Whether the local player is down (GDD 9.5), from the last snapshot.</summary>
+        public bool LocalDowned { get; private set; }
 
         /// <summary>Requests the three-second self-treat kneel. The server decides.</summary>
         public void RequestTreatSelf() => TreatSelfRpc();
@@ -648,14 +652,17 @@ namespace ContainmentDetail.Runtime.Net
                         if (p.Conditions != null) _localConditions.AddRange(p.Conditions);
                         LocalMoveSpeedPct = p.MoveSpeedPct;
                         LocalHazardProximity = p.HazardProximity;
+                        LocalDowned = p.LifeState == 1;
                     }
+
+                    bool downed = p.LifeState == 1;
 
                     // Remote players are drawn where the server says. Only the
                     // local player is predicted — guessing at other people's
                     // input has no upside.
                     if (_prediction == null || id != localId)
                     {
-                        _views.SyncPlayer(id, p.Position, p.Yaw);
+                        _views.SyncPlayer(id, p.Position, p.Yaw, downed);
                         continue;
                     }
 
@@ -679,7 +686,7 @@ namespace ContainmentDetail.Runtime.Net
                         payload.Tick);
 
                     var predicted = _prediction.Predicted;
-                    _views.SyncPlayer(id, new Vector3(predicted.X, predicted.Y, predicted.Z), p.Yaw);
+                    _views.SyncPlayer(id, new Vector3(predicted.X, predicted.Y, predicted.Z), p.Yaw, downed);
                 }
 
             if (payload.Crates != null)

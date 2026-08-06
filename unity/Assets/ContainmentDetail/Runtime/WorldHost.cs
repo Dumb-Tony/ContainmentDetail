@@ -160,7 +160,8 @@ namespace ContainmentDetail.Runtime
             foreach (var player in snapshot.Players)
             {
                 live.Add(player.Id);
-                _views.SyncPlayer(player.Id, player.Position.ToUnity(), player.Yaw);
+                _views.SyncPlayer(player.Id, player.Position.ToUnity(), player.Yaw,
+                    player.LifeState == PlayerLifeState.Downed);
             }
 
             foreach (var crate in snapshot.Crates)

@@ -60,6 +60,7 @@ namespace ContainmentDetail.Runtime.Tests
                         Inventory = new FixedString32Bytes[] { "motion-sensor", "trauma-kit" },
                         MoveSpeedPct = 70,
                         HazardProximity = 2,
+                        LifeState = 1,
                         // Kind/severity/stabilized only. ConditionSnap has no
                         // SourceId field to leak — that is the wire contract.
                         Conditions = new[]
@@ -152,6 +153,8 @@ namespace ContainmentDetail.Runtime.Tests
 
             Assert.That(decoded.Players[0].MoveSpeedPct, Is.EqualTo((byte)70));
             Assert.That(decoded.Players[0].HazardProximity, Is.EqualTo((byte)2));
+            Assert.That(decoded.Players[0].LifeState, Is.EqualTo((byte)1), "downed must replicate");
+            Assert.That(decoded.Players[1].LifeState, Is.EqualTo((byte)0));
             Assert.That(decoded.Players[0].Conditions, Has.Length.EqualTo(2));
             Assert.That(decoded.Players[0].Conditions[0].Kind, Is.EqualTo((byte)3));
             Assert.That(decoded.Players[0].Conditions[0].Severity, Is.EqualTo((byte)2));

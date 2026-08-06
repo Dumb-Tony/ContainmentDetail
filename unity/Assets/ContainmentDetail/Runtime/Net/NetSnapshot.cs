@@ -76,6 +76,9 @@ namespace ContainmentDetail.Runtime.Net
         /// </summary>
         public byte HazardProximity;
 
+        /// <summary>GDD 9.5: 0 active, 1 downed. A teammate's limp is squad knowledge; so is their fall.</summary>
+        public byte LifeState;
+
         /// <summary>Everyone's conditions broadcast — a teammate's limp is something the squad plans around (GDD 11.2).</summary>
         public ConditionSnap[] Conditions;
 
@@ -94,6 +97,7 @@ namespace ContainmentDetail.Runtime.Net
 
             serializer.SerializeValue(ref MoveSpeedPct);
             serializer.SerializeValue(ref HazardProximity);
+            serializer.SerializeValue(ref LifeState);
 
             int conditionCount = Conditions?.Length ?? 0;
             serializer.SerializeValue(ref conditionCount);
