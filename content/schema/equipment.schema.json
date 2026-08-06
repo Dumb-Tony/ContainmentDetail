@@ -39,6 +39,12 @@
             "type": "boolean",
             "default": false,
             "description": "Can be placed into the world and left there."
+          },
+          "heatOutputCelsius": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "Core temperature this item emits while deployed; zero for cold equipment. A quantity only — the heat physics (falloff, max-combining, gradient refusal) lives in tested code. Body heat is 37C and the graybox fence threshold is 40C, so anything meant to fence must author above 40."
           }
         }
       }

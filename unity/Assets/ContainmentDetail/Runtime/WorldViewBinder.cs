@@ -29,6 +29,12 @@ namespace ContainmentDetail.Runtime
         static readonly Color SwitchOffColour = new Color(0.55f, 0.25f, 0.22f);
         static readonly Color SwitchOnColour = new Color(0.30f, 0.70f, 0.35f);
 
+        /// <summary>Frost pale-blue: a sub-ambient mass on a thermal ramp.</summary>
+        static readonly Color AnomalyColour = new Color(0.72f, 0.85f, 0.95f);
+
+        /// <summary>Deeper, colder blue while hunting — the tell the GDD keys off state.</summary>
+        static readonly Color AnomalyHuntingColour = new Color(0.35f, 0.55f, 0.90f);
+
         readonly Transform _root;
         readonly Dictionary<string, Transform> _views = new Dictionary<string, Transform>();
 
@@ -89,6 +95,26 @@ namespace ContainmentDetail.Runtime
 
             var renderer = view.GetComponent<MeshRenderer>();
             if (renderer != null) renderer.material.color = on ? SwitchOnColour : SwitchOffColour;
+        }
+
+        /// <summary>
+        /// The thermal marker: the "coherent sub-ambient mass roughly 1.5m
+        /// across" the evidence sheet describes, drawn only while a snapshot
+        /// says it is on somebody's thermal. A sphere — the only one in the
+        /// graybox, so the silhouette alone says "not equipment, not a
+        /// person".
+        /// </summary>
+        public void SyncAnomaly(string id, Vector3 position, byte stateKind)
+        {
+            var view = ViewFor(id, PrimitiveType.Sphere,
+                Vector3.one * 1.5f, AnomalyColour);
+            view.position = position + Vector3.up * 0.75f;
+
+            bool hunting = stateKind ==
+                (byte)ContainmentDetail.Core.Anomaly.AnomalyStateKind.Hunting;
+            var renderer = view.GetComponent<MeshRenderer>();
+            if (renderer != null)
+                renderer.material.color = hunting ? AnomalyHuntingColour : AnomalyColour;
         }
 
         /// <summary>Drops views for entities no longer present, e.g. a departed player.</summary>

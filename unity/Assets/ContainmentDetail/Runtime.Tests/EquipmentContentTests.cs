@@ -52,7 +52,31 @@ namespace ContainmentDetail.Runtime.Tests
                 Assert.That(authored[i].Bulk, Is.EqualTo(builtIn[i].Bulk), authored[i].Id);
                 Assert.That(authored[i].Role, Is.EqualTo(builtIn[i].Role), authored[i].Id);
                 Assert.That(authored[i].Deployable, Is.EqualTo(builtIn[i].Deployable), authored[i].Id);
+                Assert.That(authored[i].HeatOutputCelsius, Is.EqualTo(builtIn[i].HeatOutputCelsius),
+                    $"{authored[i].Id}: heat output diverged — the fence threshold cares about this number");
             }
+        }
+
+        [Test]
+        public void TheFloodlightIsHotEnoughToFence()
+        {
+            // 40C is the graybox gradient threshold and 37C is body heat. The
+            // floodlight must clear the bar or the entire containment
+            // procedure silently stops existing.
+            var authored = EquipmentContent.Parse(File.ReadAllText(RepoContentPath));
+            var floodlight = authored.Single(d => d.Id == "floodlight-tripod");
+            Assert.That(floodlight.HeatOutputCelsius, Is.GreaterThan(40f));
+        }
+
+        [Test]
+        public void NegativeHeatOutputIsRefused()
+        {
+            var ex = Assert.Throws<ArgumentException>(() => EquipmentContent.Parse(@"{
+                ""contentRevision"": ""test"",
+                ""items"": [ { ""id"": ""cold-lamp"", ""displayName"": ""Cold lamp"",
+                               ""bulk"": ""compact"", ""role"": ""support"",
+                               ""heatOutputCelsius"": -5 } ] }"));
+            Assert.That(ex.Message, Does.Contain("heatOutputCelsius"));
         }
 
         [Test]

@@ -1,5 +1,5 @@
 {
-  "contentRevision": "0.1.0",
+  "contentRevision": "0.2.0",
   "items": [
     {
       "id": "motion-sensor",
@@ -20,7 +20,8 @@
       "displayName": "Floodlight tripod",
       "bulk": "long",
       "role": "containment",
-      "deployable": true
+      "deployable": true,
+      "heatOutputCelsius": 60
     },
     {
       "id": "thermal-imager",

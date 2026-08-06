@@ -1,0 +1,258 @@
+using System;
+using System.Collections.Generic;
+using ContainmentDetail.Core.Anomaly;
+using ContainmentDetail.Core.Sim;
+using Newtonsoft.Json.Linq;
+
+namespace ContainmentDetail.Runtime.Content
+{
+    /// <summary>
+    /// Parses `content/anomalies/*.json` into a Core anomaly definition.
+    ///
+    /// Same posture as <see cref="EquipmentContent"/>: Core trusts validated
+    /// data completely, so everything that can be wrong with a file is wrong
+    /// here, loudly, before it gets near the simulation (GDD 20.8 step 6). An
+    /// anomaly that half-loaded would be worse than one that refused — its
+    /// missing triggers are exactly the rules the crew is betting their
+    /// procedure on.
+    ///
+    /// Only what the runtime executes is read: states (with speeds), triggers
+    /// (with their `when` senses), and the derived gradient threshold. The
+    /// presentation, evidence and procedure sections are authored truth for
+    /// other systems and other milestones; ignoring them here is not blessing
+    /// them — the schema still governs the whole file.
+    /// </summary>
+    public static class AnomalyContent
+    {
+        public static AnomalyDefinition Parse(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                throw new ArgumentException("anomaly content is empty");
+
+            var root = JObject.Parse(json);
+
+            string id = ContentParsing.RequireId(root["id"]?.Value<string>(), "anomaly");
+
+            if (root["contentRevision"]?.Value<string>() is not { Length: > 0 } revision)
+                throw new ArgumentException($"anomaly '{id}' has no contentRevision");
+
+            var states = ParseStates(root, id);
+            var triggers = ParseTriggers(root, id, states);
+
+            return new AnomalyDefinition
+            {
+                Id = id,
+                ContentRevision = revision,
+                States = states,
+                Triggers = triggers,
+                GradientBlockC = DeriveGradientBlock(triggers, id),
+            };
+        }
+
+        static List<AnomalyStateDef> ParseStates(JObject root, string anomalyId)
+        {
+            if (root["states"] is not JArray stateArray || stateArray.Count < 2)
+                throw new ArgumentException($"anomaly '{anomalyId}' needs at least two states");
+
+            var seen = new HashSet<string>();
+            var states = new List<AnomalyStateDef>(stateArray.Count);
+
+            foreach (var token in stateArray)
+            {
+                string id = ContentParsing.RequireId(token["id"]?.Value<string>(), "state");
+                if (!seen.Add(id))
+                    throw new ArgumentException($"duplicate state id '{id}'");
+
+                float speed = token["speedMps"]?.Value<float>() ?? 0f;
+                if (float.IsNaN(speed) || float.IsInfinity(speed) || speed < 0f)
+                    throw new ArgumentException($"state '{id}' has invalid speedMps '{speed}'");
+
+                states.Add(new AnomalyStateDef
+                {
+                    Id = id,
+                    Kind = ContentParsing.ParseEnum<AnomalyStateKind>(
+                        token["kind"]?.Value<string>(), $"state {id}", "kind"),
+                    SpeedMps = speed,
+                });
+            }
+
+            return states;
+        }
+
+        static List<AnomalyTriggerDef> ParseTriggers(
+            JObject root, string anomalyId, List<AnomalyStateDef> states)
+        {
+            if (root["triggers"] is not JArray triggerArray || triggerArray.Count == 0)
+                throw new ArgumentException($"anomaly '{anomalyId}' has no triggers");
+
+            var stateIds = new HashSet<string>();
+            foreach (var state in states) stateIds.Add(state.Id);
+
+            var seen = new HashSet<string>();
+            var triggers = new List<AnomalyTriggerDef>(triggerArray.Count);
+
+            foreach (var token in triggerArray)
+            {
+                string id = ContentParsing.RequireId(token["id"]?.Value<string>(), "trigger");
+                if (!seen.Add(id))
+                    throw new ArgumentException($"duplicate trigger id '{id}'");
+
+                string from = token["from"]?.Value<string>();
+                if (from == null)
+                    throw new ArgumentException($"trigger '{id}' has no from");
+                if (from != "*" && !stateIds.Contains(from))
+                    throw new ArgumentException(
+                        $"trigger '{id}' from-state '{from}' does not exist");
+
+                string to = token["to"]?.Value<string>();
+                if (to == null || !stateIds.Contains(to))
+                    throw new ArgumentException(
+                        $"trigger '{id}' to-state '{to ?? "(missing)"}' does not exist");
+
+                triggers.Add(new AnomalyTriggerDef
+                {
+                    Id = id,
+                    FromStateId = from == "*" ? null : from,
+                    ToStateId = to,
+                    When = ParseWhen(token["when"] as JObject, id, out float sustainSeconds),
+                    WindowTicks = ComputeWindowTicks(
+                        sustainSeconds,
+                        token["latencyToleranceMs"]?.Value<int>() ?? 0,
+                        id),
+                    PressureDelta = ParsePressureDelta(token["pressureDelta"], id),
+                });
+            }
+
+            return triggers;
+        }
+
+        /// <summary>
+        /// The closed sense vocabulary. A key may name a QUANTITY, never an
+        /// OPERATOR — and a quantity a sense does not read is refused too,
+        /// because a number that does nothing is a lie the next author
+        /// believes.
+        /// </summary>
+        static SenseParams ParseWhen(JObject when, string triggerId, out float sustainSeconds)
+        {
+            if (when == null)
+                throw new ArgumentException($"trigger '{triggerId}' has no when");
+
+            var kind = ParseSense(when["sense"]?.Value<string>(), triggerId);
+
+            sustainSeconds = when["sustainSeconds"]?.Value<float>() ?? 0f;
+            if (float.IsNaN(sustainSeconds) || float.IsInfinity(sustainSeconds) || sustainSeconds < 0f)
+                throw new ArgumentException(
+                    $"trigger '{triggerId}' has invalid sustainSeconds '{sustainSeconds}'");
+
+            float? radius = when["radiusMetres"]?.Value<float>();
+            float? threshold = when["thresholdCelsius"]?.Value<float>();
+            string itemId = when["itemId"]?.Value<string>();
+
+            bool wantsRadius = kind is SenseKind.HeatWithin
+                or SenseKind.StrongestHeatWithin or SenseKind.EnclosedBy;
+            bool wantsThreshold = kind is SenseKind.PathBlockedByGradient
+                or SenseKind.GradientBelow;
+            bool wantsItem = kind is SenseKind.EnclosedBy;
+
+            if (wantsRadius != radius.HasValue)
+                throw new ArgumentException(wantsRadius
+                    ? $"trigger '{triggerId}' sense needs radiusMetres"
+                    : $"trigger '{triggerId}' sense does not read radiusMetres");
+            if (wantsThreshold != threshold.HasValue)
+                throw new ArgumentException(wantsThreshold
+                    ? $"trigger '{triggerId}' sense needs thresholdCelsius"
+                    : $"trigger '{triggerId}' sense does not read thresholdCelsius");
+            if (wantsItem != (itemId != null))
+                throw new ArgumentException(wantsItem
+                    ? $"trigger '{triggerId}' sense needs itemId"
+                    : $"trigger '{triggerId}' sense does not read itemId");
+
+            if (radius.HasValue &&
+                (float.IsNaN(radius.Value) || float.IsInfinity(radius.Value) || radius.Value <= 0f))
+                throw new ArgumentException($"trigger '{triggerId}' has invalid radiusMetres '{radius}'");
+            if (threshold.HasValue &&
+                (float.IsNaN(threshold.Value) || float.IsInfinity(threshold.Value) || threshold.Value <= 0f))
+                throw new ArgumentException($"trigger '{triggerId}' has invalid thresholdCelsius '{threshold}'");
+            if (itemId != null) ContentParsing.RequireId(itemId, $"trigger '{triggerId}' item");
+
+            return new SenseParams(kind, radius ?? 0f, threshold ?? 0f, itemId);
+        }
+
+        /// <summary>
+        /// GDD 8.2's fair-under-latency as load-time arithmetic:
+        /// ceil(max(sustain, latencyTolerance) / tick). Computed once here so
+        /// the runtime counts integer ticks and no float division ever runs
+        /// per evaluation. Refusing a zero window is the point, not an edge
+        /// case — a single-tick spike must never resolve a condition.
+        /// </summary>
+        static int ComputeWindowTicks(float sustainSeconds, int latencyToleranceMs, string triggerId)
+        {
+            if (latencyToleranceMs < 0)
+                throw new ArgumentException(
+                    $"trigger '{triggerId}' has negative latencyToleranceMs");
+
+            double ms = Math.Max(sustainSeconds * 1000.0, latencyToleranceMs);
+            if (ms <= 0.0)
+                throw new ArgumentException(
+                    $"trigger '{triggerId}' has neither sustainSeconds nor latencyToleranceMs — " +
+                    "a single-tick spike must never resolve a condition");
+
+            // The epsilon absorbs binary-fraction noise (0.1s is not exact in a
+            // float) so an authored 3.0s window is 90 ticks, never 91.
+            return (int)Math.Ceiling(ms * SimConfig.TickHz / 1000.0 - 1e-6);
+        }
+
+        static int ParsePressureDelta(JToken token, string triggerId)
+        {
+            if (token == null) return 0;
+
+            double value = token.Value<double>();
+            int rounded = (int)Math.Round(value);
+            if (Math.Abs(value - rounded) > 1e-9)
+                throw new ArgumentException(
+                    $"trigger '{triggerId}' pressureDelta '{value}' is not an integer");
+            return rounded;
+        }
+
+        /// <summary>
+        /// Movement refusal and the bank trigger must agree, so one number
+        /// authors both: the path-blocked-by-gradient threshold. Two such
+        /// triggers with different thresholds would be two different walls,
+        /// and the loader refuses to guess which one movement obeys. No such
+        /// trigger means nothing fences this anomaly — the sentinel keeps
+        /// every heat sample below the bar.
+        /// </summary>
+        static float DeriveGradientBlock(List<AnomalyTriggerDef> triggers, string anomalyId)
+        {
+            float? threshold = null;
+            foreach (var trigger in triggers)
+            {
+                if (trigger.When.Kind != SenseKind.PathBlockedByGradient) continue;
+                if (threshold.HasValue && threshold.Value != trigger.When.ThresholdCelsius)
+                    throw new ArgumentException(
+                        $"anomaly '{anomalyId}' has path-blocked-by-gradient triggers with " +
+                        "conflicting thresholds — one number must author both the fence and the bank");
+                threshold = trigger.When.ThresholdCelsius;
+            }
+
+            return threshold ?? float.MaxValue;
+        }
+
+        /// <summary>
+        /// The explicit map from authored spelling to compiled sense. This
+        /// switch IS the closed vocabulary — extending it means writing the
+        /// sense's physics and tests, which is exactly the cost the condition
+        /// model puts on new operators.
+        /// </summary>
+        static SenseKind ParseSense(string sense, string triggerId) => sense switch
+        {
+            "heat-within" => SenseKind.HeatWithin,
+            "strongest-heat-within" => SenseKind.StrongestHeatWithin,
+            "path-blocked-by-gradient" => SenseKind.PathBlockedByGradient,
+            "gradient-below" => SenseKind.GradientBelow,
+            "enclosed-by" => SenseKind.EnclosedBy,
+            _ => throw new ArgumentException(
+                $"trigger '{triggerId}' has unknown sense '{sense ?? "(missing)"}'"),
+        };
+    }
+}

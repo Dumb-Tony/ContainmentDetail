@@ -41,7 +41,16 @@ agreeing across the wire is the criterion demonstrated end to end.
   message of `0f85a0c` for the load-bearing decisions)
 - **Extraction** — zone, per-player leave, mission completion, order remembered
 - **Equipment content as JSON** (GDD 20.6) with a refusing loader and a parity
-  gate against the compiled-in fallback
+  gate against the compiled-in fallback; items author `heatOutputCelsius` and
+  the heat physics stays in code
+- **The first anomaly, running** — the graybox-draught loads from
+  `content/anomalies/graybox-draught.json` through a refusing parser into a
+  compiled closed sense vocabulary (five senses; a JSON key may name a
+  quantity, never an operator). It hunts heat, is fenced by floodlights above
+  40C, banks against the gradient, and is sealed by a transit case while
+  vulnerable. Replication is gated by thermal-imager coverage: no carrier in
+  range, and its position never crosses the wire. It trips motion sensors like
+  any other mover — subject identity stays in server-side provenance.
 
 ## Milestone goals not started
 
@@ -54,5 +63,4 @@ agreeing across the wire is the criterion demonstrated end to end.
 
 ## Test totals
 
-93 EditMode + 44 PlayMode = **137 tests**, all headless, all green as of
-`0f85a0c`.
+108 EditMode + 60 PlayMode = **168 tests**, all headless, all green.

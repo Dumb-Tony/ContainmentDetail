@@ -147,6 +147,12 @@ namespace ContainmentDetail.Runtime.Net
         /// <summary>30 Hz simulation, 15 Hz on the wire.</summary>
         const int SnapshotEveryNTicks = 2;
 
+        /// <summary>
+        /// Client-side view id for the thermal marker. A constant rather than
+        /// the anomaly's instance id, which never crosses the wire.
+        /// </summary>
+        const string AnomalyViewId = "anomaly-thermal";
+
         void BroadcastSnapshot()
         {
             var snapshot = _world.Snapshot();
@@ -232,6 +238,21 @@ namespace ContainmentDetail.Runtime.Net
                 };
             }
 
+            // The thermal gate is applied at build time, not draw time: when no
+            // imager carrier has coverage, the position is zeroed HERE, so it
+            // never crosses the wire for a client to dig out of the payload.
+            var anomaly = default(AnomalySnap);
+            if (snapshot.Anomaly != null && _world.AnomalyOnThermal())
+                anomaly = new AnomalySnap
+                {
+                    Present = true,
+                    Position = new Vector3(
+                        snapshot.Anomaly.Position.X,
+                        snapshot.Anomaly.Position.Y,
+                        snapshot.Anomaly.Position.Z),
+                    StateKind = (byte)snapshot.Anomaly.Kind,
+                };
+
             var payload = new WorldSnapshotPayload
             {
                 Tick = snapshot.Tick,
@@ -243,6 +264,7 @@ namespace ContainmentDetail.Runtime.Net
                 Observations = observations,
                 Doors = doors,
                 Circuits = circuits,
+                Anomaly = anomaly,
             };
 
             // A host is also a client; apply locally rather than round-tripping.
@@ -325,6 +347,28 @@ namespace ContainmentDetail.Runtime.Net
 
         /// <summary>Requests toggling the nearest circuit switch.</summary>
         public void RequestToggleCircuit() => ToggleCircuitRpc();
+
+        /// <summary>
+        /// Loads an anomaly from content JSON into the server's world. Server
+        /// only, by construction — a client has no world to load one into, and
+        /// the definition's internals (windows, thresholds, senses) never
+        /// leave the server. The refusing parser runs here, so a bad file
+        /// fails the mission load, not the mission.
+        /// </summary>
+        public void LoadAnomaly(string contentJson)
+        {
+            if (_world == null)
+                throw new System.InvalidOperationException(
+                    "only the server loads anomalies; this peer has no world");
+            _world.LoadAnomaly(Content.AnomalyContent.Parse(contentJson));
+        }
+
+        /// <summary>
+        /// The anomaly as the last snapshot showed it: Present only while a
+        /// thermal-imager carrier holds coverage. What the marker and the
+        /// tablet's thermal view read.
+        /// </summary>
+        public AnomalySnap LastAnomaly { get; private set; }
 
         /// <summary>True once the server has declared the mission over.</summary>
         public bool MissionComplete { get; private set; }
@@ -558,6 +602,18 @@ namespace ContainmentDetail.Runtime.Net
                     if (SimConfig.SwitchPositionFor(id, out float sx, out float sz))
                         _views.SyncSwitch(id, new Vector3(sx, 0f, sz), c.On);
                 }
+
+            // The marker exists only while coverage holds. Losing the imager
+            // carrier removes it via Retain on the next snapshot — the mass
+            // drops off thermal, exactly the failure the approach-coverage
+            // integrity condition is about.
+            LastAnomaly = payload.Anomaly;
+            if (payload.Anomaly.Present)
+            {
+                live.Add(AnomalyViewId);
+                _views.SyncAnomaly(AnomalyViewId, payload.Anomaly.Position,
+                    payload.Anomaly.StateKind);
+            }
 
             _views.Retain(live);
         }

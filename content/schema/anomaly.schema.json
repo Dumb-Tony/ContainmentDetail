@@ -88,6 +88,12 @@
             "enum": ["latent", "active", "hunting", "vulnerable", "contained", "special"]
           },
           "description": { "type": "string", "minLength": 1 },
+          "speedMps": {
+            "type": "number",
+            "minimum": 0,
+            "default": 0,
+            "description": "Drift speed toward the strongest heat source while in this state. Zero (the default) means stationary — latent, vulnerable and contained states author zero by omission."
+          },
           "presentation": {
             "type": "object",
             "additionalProperties": false,
@@ -107,17 +113,56 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "from", "to", "condition"],
+        "required": ["id", "from", "to", "when", "condition"],
         "properties": {
           "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
           "from": {
-            "description": "Source state id, or '*' for any state.",
+            "description": "Source state id, or '*' for any state except the trigger's own target and contained-kind states — the wildcard must never yank a contained anomaly back out of its case.",
             "type": "string"
           },
           "to": { "type": "string" },
+          "when": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sense"],
+            "description": "The machine-evaluated condition: one sense from the closed vocabulary, parameterised by quantities. A key here may name a QUANTITY, never an OPERATOR — no boolean combinators, no expression trees. A new sense is new simulation physics and costs an engineering conversation with tests; a new anomaly recombining existing senses with new numbers is pure content.",
+            "properties": {
+              "sense": {
+                "type": "string",
+                "enum": [
+                  "heat-within",
+                  "strongest-heat-within",
+                  "path-blocked-by-gradient",
+                  "gradient-below",
+                  "enclosed-by"
+                ]
+              },
+              "radiusMetres": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "heat-within, strongest-heat-within, enclosed-by."
+              },
+              "thresholdCelsius": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "path-blocked-by-gradient, gradient-below. The path-blocked threshold doubles as the anomaly's movement-refusal temperature — one number authors both the fence and the bank trigger, so they can never disagree."
+              },
+              "sustainSeconds": {
+                "type": "number",
+                "minimum": 0,
+                "default": 0,
+                "description": "How long the sense must hold continuously. The runtime window is ceil(max(sustainSeconds*1000, latencyToleranceMs)/tickMs) — GDD 8.2's fair-under-latency as load-time arithmetic. At least one of sustainSeconds and latencyToleranceMs must be positive: a single-tick spike must never resolve a condition."
+              },
+              "itemId": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]+$",
+                "description": "enclosed-by only: the deployed equipment definition that encloses."
+              }
+            }
+          },
           "condition": {
             "type": "string",
-            "description": "Machine-evaluated condition expression resolved by the containment evaluator."
+            "description": "Human documentation of `when`, for review and the debrief. The machine truth is `when`; prose that drifts from it is a review finding, not a runtime input."
           },
           "telegraph": {
             "type": "string",

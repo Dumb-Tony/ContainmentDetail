@@ -21,9 +21,6 @@ namespace ContainmentDetail.Runtime.Content
     /// </summary>
     public static class EquipmentContent
     {
-        /// <summary>Ids cross the wire as FixedString32Bytes; 31 bytes + NUL.</summary>
-        const int MaxIdBytes = 31;
-
         public static IReadOnlyList<ItemDefinition> Parse(string json)
         {
             if (string.IsNullOrWhiteSpace(json))
@@ -42,15 +39,7 @@ namespace ContainmentDetail.Runtime.Content
 
             foreach (var token in items)
             {
-                string id = token["id"]?.Value<string>()
-                    ?? throw new ArgumentException("an item has no id");
-
-                if (!IsKebabCase(id))
-                    throw new ArgumentException($"item id '{id}' is not kebab-case");
-
-                if (System.Text.Encoding.UTF8.GetByteCount(id) > MaxIdBytes)
-                    throw new ArgumentException(
-                        $"item id '{id}' exceeds {MaxIdBytes} bytes and would truncate on the wire");
+                string id = ContentParsing.RequireId(token["id"]?.Value<string>(), "item");
 
                 if (!seen.Add(id))
                     throw new ArgumentException($"duplicate item id '{id}'");
@@ -59,12 +48,18 @@ namespace ContainmentDetail.Runtime.Content
                 if (string.IsNullOrWhiteSpace(displayName))
                     throw new ArgumentException($"item '{id}' has no displayName");
 
+                float heat = token["heatOutputCelsius"]?.Value<float>() ?? 0f;
+                if (float.IsNaN(heat) || float.IsInfinity(heat) || heat < 0f)
+                    throw new ArgumentException(
+                        $"item '{id}' has invalid heatOutputCelsius '{heat}' — zero or a positive temperature");
+
                 definitions.Add(new ItemDefinition(
                     id,
                     displayName,
                     ParseEnum<ItemBulk>(token["bulk"]?.Value<string>(), id, "bulk"),
                     ParseEnum<ItemRole>(token["role"]?.Value<string>(), id, "role"),
-                    token["deployable"]?.Value<bool>() ?? false));
+                    token["deployable"]?.Value<bool>() ?? false,
+                    heat));
             }
 
             return definitions;
@@ -74,35 +69,7 @@ namespace ContainmentDetail.Runtime.Content
         public static void Apply(string json) => ItemCatalog.ReplaceAll(Parse(json));
 
         static TEnum ParseEnum<TEnum>(string value, string itemId, string field)
-            where TEnum : struct, Enum
-        {
-            // Case-sensitive lowercase on the wire, PascalCase in C#. An exact
-            // one-step case-insensitive parse would also accept "COMPACT" and
-            // "Compact", quietly blessing three spellings of every value — the
-            // schema says lowercase, so only lowercase parses.
-            //
-            // The digit check and IsDefined both matter: Enum.TryParse happily
-            // accepts numeric strings ("2" parses as the third member and "99"
-            // as an undefined value), a digit string survives the lowercase
-            // check, and JSON numbers stringify into digit strings. Enum member
-            // names cannot start with a digit, so rejecting those closes the
-            // hole without refusing any legitimate spelling.
-            if (value != null && value.Length > 0 && !char.IsDigit(value[0]) &&
-                value == value.ToLowerInvariant() &&
-                Enum.TryParse(value, ignoreCase: true, out TEnum parsed) &&
-                Enum.IsDefined(typeof(TEnum), parsed))
-                return parsed;
-
-            throw new ArgumentException(
-                $"item '{itemId}' has invalid {field} '{value ?? "(missing)"}'");
-        }
-
-        static bool IsKebabCase(string id)
-        {
-            if (id.Length == 0) return false;
-            foreach (char c in id)
-                if (!(c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-')) return false;
-            return true;
-        }
+            where TEnum : struct, Enum =>
+            ContentParsing.ParseEnum<TEnum>(value, $"item {itemId}", field);
     }
 }

@@ -463,5 +463,63 @@ namespace ContainmentDetail.Runtime.Tests
             var crate = _host.ServerWorld.Snapshot().Crates.First(c => c.Id == "crate-1");
             Assert.That(crate.HeldBy, Is.EqualTo(LocalPlayerId));
         }
+
+        static string AnomalyContentPath =>
+            System.IO.Path.GetFullPath(System.IO.Path.Combine(
+                Application.dataPath, "..", "..", "content", "anomalies", "graybox-draught.json"));
+
+        Transform AnomalyMarker() => _host.GetComponentsInChildren<Transform>()
+            .FirstOrDefault(t => t.name == "anomaly-thermal");
+
+        [UnityTest]
+        public IEnumerator TheAnomalyReplicatesOnlyWhileOnSomebodysThermal()
+        {
+            yield return WaitForServerTicks(2);
+
+            // The real content file through the real refusing parser — the
+            // same file the mission will load.
+            _host.LoadAnomaly(System.IO.File.ReadAllText(AnomalyContentPath));
+            yield return WaitForServerTicks(6);
+
+            // Nobody carries a thermal imager yet: the anomaly exists on the
+            // server, and the wire says nothing.
+            Assert.That(_host.ServerWorld.Anomaly, Is.Not.Null);
+            Assert.That(_host.LastAnomaly.Present, Is.False,
+                "no imager in the squad, yet the anomaly crossed the wire");
+            Assert.That(_host.LastAnomaly.Position, Is.EqualTo(Vector3.zero),
+                "absent must mean zeroed, not a leaked position");
+            Assert.That(AnomalyMarker(), Is.Null, "a marker exists without coverage");
+
+            // The server hands this player an imager. Spawn is ~12.7m from the
+            // anomaly — inside the 15m thermal range, outside the 12m wake
+            // radius, so it appears on thermal while staying latent.
+            _host.ServerWorld.GiveItem(LocalPlayerId, Core.Items.ItemCatalog.ThermalImager);
+            yield return WaitForServerTicks(6);
+
+            Assert.That(_host.LastAnomaly.Present, Is.True,
+                "an imager carrier in range must put it on thermal");
+            Assert.That(_host.LastAnomaly.Position.x, Is.EqualTo(SimConfig.AnomalySpawnX).Within(0.01f));
+            Assert.That(_host.LastAnomaly.Position.z, Is.EqualTo(SimConfig.AnomalySpawnZ).Within(0.01f));
+            Assert.That(_host.LastAnomaly.StateKind,
+                Is.EqualTo((byte)Core.Anomaly.AnomalyStateKind.Latent));
+
+            var marker = AnomalyMarker();
+            Assert.That(marker, Is.Not.Null, "coverage held but no marker was drawn");
+            Assert.That(marker.position.x, Is.EqualTo(SimConfig.AnomalySpawnX).Within(0.01f));
+        }
+
+        [UnityTest]
+        public IEnumerator LoadingABadAnomalyFileFailsTheLoadNotTheMission()
+        {
+            yield return WaitForServerTicks(2);
+
+            Assert.Throws<System.ArgumentException>(
+                () => _host.LoadAnomaly(@"{ ""id"": ""broken"", ""contentRevision"": ""x"",
+                    ""states"": [], ""triggers"": [] }"),
+                "a bad file must refuse at load, before it is anyone's mission");
+
+            Assert.That(_host.ServerWorld.Anomaly, Is.Null,
+                "a refused load left a partial anomaly behind");
+        }
     }
 }

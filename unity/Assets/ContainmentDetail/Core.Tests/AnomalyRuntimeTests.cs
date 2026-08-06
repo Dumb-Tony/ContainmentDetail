@@ -584,5 +584,26 @@ namespace ContainmentDetail.Core.Tests
                 Assert.That(second.log[i].TriggerId, Is.EqualTo(first.log[i].TriggerId), $"transition {i} trigger");
             }
         }
+
+        [Test]
+        public void ThermalCoverageIsARoleSomeoneHolds()
+        {
+            // The policy that decides whether the anomaly replicates at all.
+            // Spawn at the origin is ~12.7m from the anomaly: inside the 15m
+            // thermal range, outside the 12m wake radius — visible and latent
+            // at once, which is what makes the detect verb a job.
+            var world = WorldWithAnomaly(out _);
+            world.AddPlayer(Player, "op");
+
+            Assert.That(world.AnomalyOnThermal(), Is.False, "no imager, no coverage");
+
+            world.GiveItem(Player, ItemCatalog.ThermalImager);
+            Assert.That(world.AnomalyOnThermal(), Is.True,
+                "an imager carrier inside 15m is coverage");
+
+            world.RemovePlayer(Player);
+            Assert.That(world.AnomalyOnThermal(), Is.False,
+                "the carrier left, and coverage left with them");
+        }
     }
 }

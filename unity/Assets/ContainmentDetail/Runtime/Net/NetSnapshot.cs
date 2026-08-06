@@ -150,6 +150,29 @@ namespace ContainmentDetail.Runtime.Net
         }
     }
 
+    /// <summary>
+    /// The anomaly as clients are allowed to know it. Present only while a
+    /// thermal-imager carrier has it in range — coverage is a role someone
+    /// holds, not a rendering feature — and when Present is false the position
+    /// is zeroed BEFORE serialisation, so a memory-reading client watching the
+    /// wire learns nothing from a snapshot it was not entitled to. State kind
+    /// but never state id or definition internals: the tells say what it is
+    /// doing; the investigation is working out why.
+    /// </summary>
+    public struct AnomalySnap : INetworkSerializable
+    {
+        public bool Present;
+        public Vector3 Position;
+        public byte StateKind;
+
+        public void NetworkSerialize<T>(BufferSerializer<T> serializer) where T : IReaderWriter
+        {
+            serializer.SerializeValue(ref Present);
+            serializer.SerializeValue(ref Position);
+            serializer.SerializeValue(ref StateKind);
+        }
+    }
+
     public struct WorldSnapshotPayload : INetworkSerializable
     {
         public int Tick;
@@ -173,6 +196,7 @@ namespace ContainmentDetail.Runtime.Net
 
         public DoorSnap[] Doors;
         public CircuitSnap[] Circuits;
+        public AnomalySnap Anomaly;
 
         /// <summary>
         /// Arrays of custom structs are written length-first and element-wise;
@@ -218,6 +242,8 @@ namespace ContainmentDetail.Runtime.Net
             serializer.SerializeValue(ref circuitCount);
             if (serializer.IsReader) Circuits = new CircuitSnap[circuitCount];
             for (int i = 0; i < circuitCount; i++) Circuits[i].NetworkSerialize(serializer);
+
+            Anomaly.NetworkSerialize(serializer);
         }
     }
 }

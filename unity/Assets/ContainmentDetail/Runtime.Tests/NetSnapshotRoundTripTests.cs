@@ -114,6 +114,12 @@ namespace ContainmentDetail.Runtime.Tests
                         Position = new Vector3(0f, 0f, 1f), DurationTicks = 20,
                     },
                 },
+                Anomaly = new AnomalySnap
+                {
+                    Present = true,
+                    Position = new Vector3(-9f, 0f, 9f),
+                    StateKind = 2,
+                },
             };
 
             var decoded = RoundTrip(payload);
@@ -155,6 +161,10 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(decoded.Circuits, Has.Length.EqualTo(2));
             Assert.That(decoded.Circuits[0].On, Is.True);
             Assert.That(decoded.Circuits[1].On, Is.False);
+
+            Assert.That(decoded.Anomaly.Present, Is.True);
+            Assert.That(decoded.Anomaly.Position, Is.EqualTo(new Vector3(-9f, 0f, 9f)));
+            Assert.That(decoded.Anomaly.StateKind, Is.EqualTo((byte)2));
         }
 
         [Test]
@@ -171,6 +181,11 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(decoded.Observations, Is.Empty);
             Assert.That(decoded.Doors, Is.Empty);
             Assert.That(decoded.Circuits, Is.Empty);
+
+            Assert.That(decoded.Anomaly.Present, Is.False,
+                "no coverage decodes as absent");
+            Assert.That(decoded.Anomaly.Position, Is.EqualTo(Vector3.zero),
+                "an absent anomaly must carry a zeroed position, not a leaked one");
         }
     }
 }
