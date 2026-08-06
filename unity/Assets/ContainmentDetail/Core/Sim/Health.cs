@@ -157,11 +157,13 @@ namespace ContainmentDetail.Core.Sim
         /// The severity-to-speed law. Worst wins — min, never multiplicative,
         /// so two Serious injuries are not worse than one Critical. A
         /// stabilized condition recovers a flat step, capped at healthy:
-        /// better, never whole, never faster.
+        /// better, never whole, never faster. Carrying a mission object is
+        /// one more min-term (GDD 9.2), which is why every place that flips
+        /// <see cref="PlayerState.Carrying"/> must call this.
         /// </summary>
         public static void Recompute(PlayerState player)
         {
-            int pct = SimConfig.HealthyPct;
+            int pct = player.Carrying != null ? SimConfig.CarrySpeedPct : SimConfig.HealthyPct;
             foreach (var condition in player.Conditions)
             {
                 if (condition.Kind != ConditionKind.MobilityInjury) continue;

@@ -187,6 +187,7 @@ namespace ContainmentDetail.Core.Sim
             {
                 _crates.TryGetValue(player.Carrying, out var held);
                 player.Carrying = null;
+                HealthSystem.Recompute(player);
 
                 if (held == null)
                     return new InteractResult(false, "carried crate no longer exists");
@@ -216,6 +217,11 @@ namespace ContainmentDetail.Core.Sim
 
             nearest.HeldBy = id;
             player.Carrying = nearest.Id;
+
+            // Hands full of mission object move slower (GDD 9.2). The speed
+            // law is the same byte the injuries write, so the carrier's
+            // client adopts it from the next snapshot like any other change.
+            HealthSystem.Recompute(player);
             return new InteractResult(true, "grabbed");
         }
 

@@ -105,6 +105,16 @@ namespace ContainmentDetail.Core.Sim
         /// <summary>Stabilizing lifts a mobility tier this much. Better, never whole.</summary>
         public const int StabilizeRecoverPct = 15;
 
+        /// <summary>
+        /// Carrying a mission object in hands slows the carrier (GDD 9.2:
+        /// "bulky items affect movement"). Min-combined with the injury law,
+        /// never multiplied — worst wins, same as conditions. 75% = 3.15 m/s
+        /// keeps a healthy carrier comfortably above the drawn anomaly, and
+        /// the escapability floor stays MobilityCriticalPct because min never
+        /// goes below its worst term.
+        /// </summary>
+        public const int CarrySpeedPct = 75;
+
         /// <summary>Treatment channel: three seconds of kneeling, tick-counted (GDD 20.4).</summary>
         public const int TreatChannelTicks = 90;
 

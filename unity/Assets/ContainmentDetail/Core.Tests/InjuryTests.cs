@@ -379,6 +379,53 @@ namespace ContainmentDetail.Core.Tests
         }
 
         [Test]
+        public void CarryingACrateSlowsTheCarrierAndReleaseRestoresThem()
+        {
+            // GDD 9.2: bulky items affect movement — the oldest open review
+            // finding, closed by the speed law the injury slice built.
+            var world = new WorldState();
+            var player = world.AddPlayer("p1", "op");
+            player.Position = new Vector3(3f, 0f, 1.5f);
+
+            Assert.That(world.Interact("p1").Reason, Is.EqualTo("grabbed"));
+            Assert.That(player.MoveSpeedPct, Is.EqualTo(SimConfig.CarrySpeedPct));
+
+            world.SetInput("p1", new InputCommand(1, 0f, -1f, 0f));
+            float before = player.Position.Z;
+            world.Step(Dt);
+            float expected = SimConfig.PlayerSpeed * (SimConfig.CarrySpeedPct * 0.01f) * Dt;
+            Assert.That(before - player.Position.Z, Is.EqualTo(expected).Within(1e-5f),
+                "the carrier must move at the carry law, not full speed");
+
+            Assert.That(world.Interact("p1").Reason, Is.EqualTo("released"));
+            Assert.That(player.MoveSpeedPct, Is.EqualTo((byte)SimConfig.HealthyPct));
+        }
+
+        [Test]
+        public void CarryAndInjuryTakeTheWorstLawNeverTheProduct()
+        {
+            var world = new WorldState();
+            var player = world.AddPlayer("p1", "op");
+            player.Position = new Vector3(3f, 0f, 1.5f);
+            Assert.That(world.Interact("p1").Reason, Is.EqualTo("grabbed"));
+
+            // Serious injury (70) while carrying (75): worst wins — 70, not
+            // 52. Min keeps every term an escapability floor of its own.
+            player.Conditions.Add(new ConditionState
+            {
+                Kind = ConditionKind.MobilityInjury,
+                Severity = ConditionSeverity.Serious,
+                SourceId = "test",
+            });
+            HealthSystem.Recompute(player);
+            Assert.That(player.MoveSpeedPct, Is.EqualTo(70));
+
+            // Dropping the crate while hurt: the injury still governs.
+            Assert.That(world.Interact("p1").Reason, Is.EqualTo("released"));
+            Assert.That(player.MoveSpeedPct, Is.EqualTo(70));
+        }
+
+        [Test]
         public void MovementUsesTheQuantizedPct()
         {
             var moved = Movement.ApplyMoveIntent(Vector3.Zero, 0f, 1f, Dt, null, 70);

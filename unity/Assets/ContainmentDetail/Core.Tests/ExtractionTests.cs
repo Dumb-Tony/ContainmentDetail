@@ -32,10 +32,11 @@ namespace ContainmentDetail.Core.Tests
             float moveZ = MathF.Cos(yaw);
 
             int seq = startSeq;
-            // Origin to (-9,-9) is ~12.7m; at 0.14m per tick, ~91 ticks. 120
-            // gives slack without reaching the far wall, and the loop exits as
-            // soon as the zone check passes so overshoot cannot occur.
-            for (int i = 0; i < 120; i++)
+            // Origin to (-9,-9) is ~12.7m; ~91 ticks at full speed, ~132 for
+            // a crate carrier at the GDD 9.2 carry law (75%). 220 gives both
+            // slack, and the loop exits as soon as the zone check passes so
+            // overshoot cannot occur.
+            for (int i = 0; i < 220; i++)
             {
                 world.SetInput(playerId, new InputCommand(seq++, moveX, moveZ, yaw));
                 world.Step(Dt);

@@ -333,6 +333,14 @@ namespace ContainmentDetail.Runtime.Tests
                 * (ContainmentDetail.Core.Sim.SimConfig.MobilityCriticalPct * 0.01f);
             Assert.That(critical, Is.GreaterThan(drawn.SpeedMps),
                 "a critically injured player must still outrun the drawn anomaly");
+
+            // The carry law is a min-term, so it needs its own floor: a
+            // healthy carrier hauling the payload must also outrun it, or
+            // the extraction walk becomes a guaranteed catch.
+            float carrying = ContainmentDetail.Core.Sim.SimConfig.PlayerSpeed
+                * (ContainmentDetail.Core.Sim.SimConfig.CarrySpeedPct * 0.01f);
+            Assert.That(carrying, Is.GreaterThan(drawn.SpeedMps),
+                "a crate carrier must still outrun the drawn anomaly");
         }
 
         [Test]
