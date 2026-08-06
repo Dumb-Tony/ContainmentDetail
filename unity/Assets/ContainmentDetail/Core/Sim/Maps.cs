@@ -62,9 +62,11 @@ namespace ContainmentDetail.Core.Sim
         {
             Id = "plant-room-b1",
             Spawn = new Vector3(7.5f, 0f, -7.5f),
-            ExtractionX = 10.5f,
-            ExtractionZ = -10.5f,
-            ExtractionRadius = 2.5f,
+            // Fully inside the movement clamp (9.5 + 2.0 = 11.5 < 11.65): a
+            // disc no player can fully enter is a rule drawn wrong.
+            ExtractionX = 9.5f,
+            ExtractionZ = -9.5f,
+            ExtractionRadius = 2.0f,
             AnomalySpawn = new Vector3(-10.5f, 0f, 6.5f),
             CratePositions = new[]
             {

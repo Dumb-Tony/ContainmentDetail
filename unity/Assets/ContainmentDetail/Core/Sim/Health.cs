@@ -103,6 +103,14 @@ namespace ContainmentDetail.Core.Sim
                 var contact = contacts[i];
                 if (!players.TryGetValue(contact.PlayerId, out var player)) continue;
 
+                // A downed body cannot get worse — Downed IS the floor. This
+                // is also a resource bound: an anomaly camped on a body would
+                // otherwise append ledger records and pump pressure every
+                // cooldown, forever, into a full-ledger broadcast. The loader
+                // refuses exactly this fires-forever shape when authored;
+                // the runtime must not simulate it either.
+                if (player.LifeState == PlayerLifeState.Downed) continue;
+
                 var capability = CapabilityFor(definition, contact.CapabilityId);
                 if (capability == null) continue;
 

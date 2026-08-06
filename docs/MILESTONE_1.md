@@ -79,9 +79,10 @@ agreeing across the wire is the criterion demonstrated end to end.
 
 ## Test totals
 
-132 EditMode + 73 PlayMode = **205 tests**, all headless, all green. Both the
-anomaly slice and the injury slice went through 20+-agent adversarial reviews
-(14 and 13 confirmed findings respectively, latent Core bugs among them);
-every finding is fixed and pinned by a test. Carry encumbrance (GDD 9.2,
-the oldest open finding) is closed: a crate carrier moves at 75%, min-combined
-with the injury law through the same replicated speed byte.
+156 EditMode + 74 PlayMode = **230 tests**, all headless, all green. Every
+substantive slice — the anomaly, the injury system, downed/rescue and the
+map — has been through a 20+-agent adversarial review (14, 13 and 11
+confirmed findings respectively, latent Core bugs among them); every
+confirmed finding is fixed and pinned by a test. Carry encumbrance (GDD
+9.2) is closed: a crate carrier moves at 75%, min-combined with the injury
+law through the same replicated speed byte.

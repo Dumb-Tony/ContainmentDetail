@@ -633,6 +633,124 @@ namespace ContainmentDetail.Core.Tests
         }
 
         [Test]
+        public void AClampContactPreservesStabilizationWhileItDowns()
+        {
+            // The premise the revive-eligibility gate exists for, pinned by
+            // the REAL path: worsen clears stabilization, but the clamp does
+            // not — so the third contact produces exactly the downed-and-
+            // fully-stabilized state that a naive treat gate would refuse
+            // forever.
+            var players = OnePlayer(out var player);
+            var ledger = new EvidenceLedger();
+            var pressure = new IncidentPressure();
+            var definition = ChillWisp();
+            var contacts = new List<AnomalyContact> { new AnomalyContact("p1", "chill-contact") };
+
+            HealthSystem.ApplyContacts(100, contacts, definition, "anomaly-1", players, ledger, pressure);
+            HealthSystem.ApplyContacts(200, contacts, definition, "anomaly-1", players, ledger, pressure);
+            HealthSystem.StabilizeAll(player);
+
+            HealthSystem.ApplyContacts(300, contacts, definition, "anomaly-1", players, ledger, pressure);
+            Assert.That(player.LifeState, Is.EqualTo(PlayerLifeState.Downed));
+            foreach (var condition in player.Conditions)
+                Assert.That(condition.Stabilized, Is.True,
+                    "the clamp refreshes the tick; it must not undo treatment");
+        }
+
+        [Test]
+        public void AContactOnADownedBodyAppliesNothing()
+        {
+            // Downed IS the floor — and the bound: an anomaly camped on a
+            // body must not append ledger records and pump pressure every
+            // cooldown forever into a full-ledger broadcast.
+            var players = OnePlayer(out var player);
+            var ledger = new EvidenceLedger();
+            var pressure = new IncidentPressure();
+            var definition = ChillWisp();
+            var contacts = new List<AnomalyContact> { new AnomalyContact("p1", "chill-contact") };
+
+            for (int i = 0; i < 3; i++)
+                HealthSystem.ApplyContacts(100 * (i + 1), contacts, definition, "anomaly-1", players, ledger, pressure);
+            Assert.That(player.LifeState, Is.EqualTo(PlayerLifeState.Downed), "setup");
+
+            int recordsAtDown = ledger.SnapshotAll().Count;
+            int pressureAtDown = pressure.Value;
+            for (int i = 0; i < 10; i++)
+                HealthSystem.ApplyContacts(400 + i * 90, contacts, definition, "anomaly-1", players, ledger, pressure);
+
+            Assert.That(ledger.SnapshotAll().Count, Is.EqualTo(recordsAtDown),
+                "a camped anomaly must not farm the ledger");
+            Assert.That(pressure.Value, Is.EqualTo(pressureAtDown),
+                "a camped anomaly must not pump pressure");
+        }
+
+        [Test]
+        public void AMedicDownedMidKneelCancelsAndKeepsTheKit()
+        {
+            var world = new WorldState();
+            var medic = world.AddPlayer("medic", "m");
+            var target = world.AddPlayer("p2", "op");
+            world.GiveItem("medic", ItemCatalog.TraumaKit);
+            target.Conditions.Add(new ConditionState
+            {
+                Kind = ConditionKind.Exposure, Severity = ConditionSeverity.Serious, SourceId = "test",
+            });
+            target.Position = new Vector3(1f, 0f, 0f);
+
+            Assert.That(world.BeginTreat("medic", "p2").Ok, Is.True);
+            for (int i = 0; i < 30; i++) world.Step(Dt);
+
+            // The anomaly takes the medic mid-kneel. The channel must die
+            // with their consciousness — the review proved the alternative:
+            // an unconscious medic completing a revive, and a solo operative
+            // self-reviving through a channel that outlived their fall.
+            medic.LifeState = PlayerLifeState.Downed;
+            HealthSystem.Recompute(medic);
+            world.Step(Dt);
+
+            Assert.That(medic.TreatingTargetId, Is.Null, "the kneel must cancel on a down");
+            Assert.That(target.Conditions[0].Stabilized, Is.False);
+            Assert.That(medic.Inventory.Contains(ItemCatalog.TraumaKit), Is.True,
+                "a cancel costs time, never supplies");
+        }
+
+        [Test]
+        public void AHuntDownsAnOperativeAndATeammateKneelsThemBack()
+        {
+            // The whole 9.5 loop through the REAL path: the hunter catches a
+            // standing operative three times, downs them, camps the body —
+            // and a teammate kneels into chill range, pays for it in their
+            // own skin, and stands them back up.
+            var world = new WorldState();
+            world.LoadAnomaly(ChillWisp(drawnSpeed: 2.0f));
+            var victim = world.AddPlayer("p1", "op");
+
+            for (int i = 0; i < 420 && victim.LifeState != PlayerLifeState.Downed; i++) world.Step(Dt);
+            Assert.That(victim.LifeState, Is.EqualTo(PlayerLifeState.Downed),
+                "three cooldown cycles must down the standing victim");
+
+            // Camped: the body keeps the anomaly close, and the ledger stops.
+            int recordsAtDown = world.Evidence.SnapshotAll().Count;
+            for (int i = 0; i < 200; i++) world.Step(Dt);
+            Assert.That(world.Evidence.SnapshotAll().Count, Is.EqualTo(recordsAtDown),
+                "the camped anomaly farmed the ledger through the full world");
+
+            // The rescue. The medic kneels inside chill range and takes a
+            // contact of their own before the channel completes.
+            var medic = world.AddPlayer("medic", "m");
+            world.GiveItem("medic", ItemCatalog.TraumaKit);
+            medic.Position = new Vector3(victim.Position.X + 0.8f, 0f, victim.Position.Z);
+            Assert.That(world.BeginTreat("medic", "p1").Ok, Is.True);
+            for (int i = 0; i < SimConfig.TreatChannelTicks; i++) world.Step(Dt);
+
+            Assert.That(victim.LifeState, Is.EqualTo(PlayerLifeState.Active), "the kneel must revive");
+            Assert.That(victim.MoveSpeedPct, Is.EqualTo(65));
+            Assert.That(medic.Conditions, Is.Not.Empty,
+                "kneeling in chill range has a price, and the medic paid it");
+            Assert.That(medic.Inventory.Contains(ItemCatalog.TraumaKit), Is.False);
+        }
+
+        [Test]
         public void AKneelingTeammateRevivesTheDowned()
         {
             var world = new WorldState();

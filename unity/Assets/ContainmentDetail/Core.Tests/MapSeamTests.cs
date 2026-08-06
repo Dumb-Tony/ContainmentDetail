@@ -166,6 +166,33 @@ namespace ContainmentDetail.Core.Tests
                 "the draught must have crossed the wall band hunting its prey");
         }
 
+        [Test]
+        public void AReleasedCrateIsNeverPostedThroughAWall()
+        {
+            // The carried offset (0.9m) is deeper than a wall band plus a
+            // player radius, so a carrier pressed against sealed geometry
+            // could deposit the mission object on the far side. It must land
+            // at the carrier's feet instead.
+            var world = new WorldState();
+            var player = world.AddPlayer("p1", "op");
+
+            player.Position = new System.Numerics.Vector3(3f, 0f, 1.5f);
+            Assert.That(world.Interact("p1").Reason, Is.EqualTo("grabbed"), "setup");
+
+            // Pressed against the closed arena door, facing it: the held
+            // crate rides past the band.
+            player.Position = new System.Numerics.Vector3(8.5f, 0f, 7.45f);
+            player.Yaw = 0f;
+            world.Step(SimConfig.TickSeconds);
+
+            Assert.That(world.Interact("p1").Reason, Is.EqualTo("released"));
+            var crate = world.Snapshot().Crates[0];
+            Assert.That(crate.Position.Z, Is.LessThan(7.8f),
+                "the crate was posted through the closed door");
+            Assert.That(SimConfig.Door1Solid.OverlapsCircle(crate.Position, 0.2f), Is.False,
+                "the crate came to rest inside the door band");
+        }
+
         static MapDefinition OneWallMap(Aabb wall) => new MapDefinition
         {
             Id = "one-wall",

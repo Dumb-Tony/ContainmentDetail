@@ -44,6 +44,15 @@ namespace ContainmentDetail.Core.Tests
                 foreach (var circuit in map.Circuits)
                     AssertClear(map, solids,
                         new Vector3(circuit.SwitchX, 0f, circuit.SwitchZ), "switch");
+
+                // A disc no player can fully enter is a rule drawn wrong: the
+                // whole extraction zone must sit inside the movement clamp.
+                Assert.That(MathF.Abs(map.ExtractionX) + map.ExtractionRadius,
+                    Is.LessThanOrEqualTo(SimConfig.PlayerLimit + 0.01f),
+                    $"{map.Id}: extraction disc overhangs the X clamp");
+                Assert.That(MathF.Abs(map.ExtractionZ) + map.ExtractionRadius,
+                    Is.LessThanOrEqualTo(SimConfig.PlayerLimit + 0.01f),
+                    $"{map.Id}: extraction disc overhangs the Z clamp");
             }
         }
 
@@ -86,23 +95,35 @@ namespace ContainmentDetail.Core.Tests
         const float GridStep = 0.25f;
         const int GridSize = 93;
 
-        static bool[,] Reachable(MapDefinition map, bool doorsOpen, Vector3 from)
+        static bool[,] Reachable(MapDefinition map, bool doorsOpen, Vector3 from) =>
+            Distances(map, doorsOpen, from, out _);
+
+        /// <summary>
+        /// BFS over the grid. An edge between adjacent cells requires the
+        /// MIDPOINT clear too — two clear centres 0.25m apart can straddle a
+        /// corner that a real 0.35m mover cannot pass, and a reachability
+        /// certificate that a player cannot cash is worse than none.
+        /// </summary>
+        static bool[,] Distances(MapDefinition map, bool doorsOpen, Vector3 from, out int[,] distance)
         {
             var solids = new List<Aabb>(map.StaticSolids);
             if (!doorsOpen) foreach (var door in map.Doors) solids.Add(door.Solid);
 
+            bool Clear(float x, float z)
+            {
+                var p = new Vector3(x, 0f, z);
+                foreach (var solid in solids)
+                    if (solid.OverlapsCircle(p, SimConfig.PlayerRadius)) return false;
+                return true;
+            }
+
             var passable = new bool[GridSize, GridSize];
             for (int i = 0; i < GridSize; i++)
                 for (int j = 0; j < GridSize; j++)
-                {
-                    var p = new Vector3(GridOrigin + i * GridStep, 0f, GridOrigin + j * GridStep);
-                    bool clear = true;
-                    foreach (var solid in solids)
-                        if (solid.OverlapsCircle(p, SimConfig.PlayerRadius)) { clear = false; break; }
-                    passable[i, j] = clear;
-                }
+                    passable[i, j] = Clear(GridOrigin + i * GridStep, GridOrigin + j * GridStep);
 
             var reached = new bool[GridSize, GridSize];
+            var steps = new int[GridSize, GridSize];
             var queue = new Queue<(int i, int j)>();
             var start = Cell(from);
             reached[start.i, start.j] = true;
@@ -115,11 +136,16 @@ namespace ContainmentDetail.Core.Tests
                 {
                     if (a < 0 || b < 0 || a >= GridSize || b >= GridSize) return;
                     if (reached[a, b] || !passable[a, b]) return;
+                    if (!Clear(
+                        GridOrigin + (i + a) * GridStep / 2f,
+                        GridOrigin + (j + b) * GridStep / 2f)) return;
                     reached[a, b] = true;
+                    steps[a, b] = steps[i, j] + 1;
                     queue.Enqueue((a, b));
                 }
             }
 
+            distance = steps;
             return reached;
         }
 
@@ -143,19 +169,52 @@ namespace ContainmentDetail.Core.Tests
         [Test]
         public void FenceSealsTheCorridor()
         {
-            // The content-vs-config weld: derive the floodlight's 40C contour
-            // from the catalog and the heat constants, and hold it against
-            // the corridor's clear span and every doorway. No number can
-            // drift the seal silently.
+            // The content-vs-config weld, honestly scoped: the width clause
+            // proves a centred floodlight's 40C disc covers the corridor's
+            // walkable span — which matters to PLAYERS routing around the
+            // fence. The draught ignores walls, so what actually banks it is
+            // the lure clause: the floodlight must be the hottest thing in
+            // the world, forcing a radial approach onto its own rim. Both
+            // clauses here, so neither can drift silently.
             float core = ItemCatalog.Get(ItemCatalog.FloodlightTripod).HeatOutputCelsius;
             float contour = SimConfig.FloodlightCoreRadius
                 + (SimConfig.FloodlightFalloffRadius - SimConfig.FloodlightCoreRadius)
                 * (core - 40f) / (core - SimConfig.AmbientC);
 
             Assert.That(contour * 2f, Is.GreaterThanOrEqualTo(2.6f),
-                "one centred floodlight must seal the corridor's clear span");
+                "one centred floodlight must cover the corridor's clear span");
             Assert.That(contour * 2f, Is.GreaterThanOrEqualTo(2.0f),
-                "one floodlight must seal every doorway gap");
+                "one floodlight must cover every doorway gap");
+
+            Assert.That(core, Is.GreaterThan(SimConfig.BodyHeatC),
+                "the lure must outrank every body, or the draught hunts players past the fence");
+            Assert.That(core, Is.GreaterThan(40f),
+                "the lure must clear its own fence threshold, or nothing ever banks");
+        }
+
+        [Test]
+        public void TheCorridorIsSealedFromTheDockUntilPowerOpensTheFreightDoor()
+        {
+            // Separation, not just connection: with doors closed, reaching
+            // the corridor from the dock must be the LONG way (the stairwell
+            // dogleg), and opening the freight door must collapse it to a
+            // doorway's walk. Delete the corridor's south wall and this
+            // fails — the first test in the suite for which a wall is
+            // load-bearing.
+            var map = Maps.PlantRoom;
+            var corridorProbe = new Vector3(7.5f, 0f, -0.7f);
+
+            Distances(map, doorsOpen: false, map.Spawn, out var closedDistance);
+            Distances(map, doorsOpen: true, map.Spawn, out var openDistance);
+
+            var cell = Cell(corridorProbe);
+            int closedSteps = closedDistance[cell.i, cell.j];
+            int openSteps = openDistance[cell.i, cell.j];
+
+            Assert.That(closedSteps * GridStep, Is.GreaterThan(25f),
+                "with doors closed, the corridor must only be reachable the long way round");
+            Assert.That(openSteps * GridStep, Is.LessThan(12f),
+                "with the freight door open, the dock connects almost directly");
         }
 
         /* -------------------------------------------------------------- *
@@ -384,7 +443,7 @@ namespace ContainmentDetail.Core.Tests
             WalkTo(world, player, new Vector3(10.5f, 0f, -0.5f));
             WalkTo(world, player, new Vector3(7.5f, 0f, -0.7f));
             WalkTo(world, player, new Vector3(7.5f, 0f, -4f));
-            WalkTo(world, player, new Vector3(10.5f, 0f, -10.5f));
+            WalkTo(world, player, new Vector3(9.5f, 0f, -9.5f));
 
             Assert.That(world.Extract("p1").Ok, Is.True);
             Assert.That(world.MissionComplete, Is.True);

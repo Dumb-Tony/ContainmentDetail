@@ -355,6 +355,13 @@ namespace ContainmentDetail.Runtime.Net
         /// </summary>
         void ClientTick()
         {
+            // No session, no participation: before the map resolves there is
+            // no geometry to predict against, and after a refusal there is no
+            // session at all. Without this gate a refused client stayed a
+            // blind live avatar — moving under unseen keypresses, radiating
+            // heat, holding MissionComplete hostage.
+            if (_sessionMap == null || _sessionRefused) return;
+
             int ticks = _clientTick.Advance(Time.deltaTime);
             if (ticks == 0) return;
 
@@ -634,6 +641,10 @@ namespace ContainmentDetail.Runtime.Net
                 Debug.LogError(
                     $"[net] session refused: this build has no map '{sessionMapId}' — update the client");
                 _sessionRefused = true;
+
+                // Refusal means leaving: staying connected would keep a
+                // server-side avatar alive for a player who can see nothing.
+                if (NetworkManager != null && !IsServer) NetworkManager.Shutdown();
                 return;
             }
 

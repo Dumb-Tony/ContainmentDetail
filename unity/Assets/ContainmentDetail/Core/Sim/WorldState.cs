@@ -122,7 +122,7 @@ namespace ContainmentDetail.Core.Sim
                 if (_crates.TryGetValue(player.Carrying, out var crate))
                 {
                     crate.HeldBy = null;
-                    crate.Position = new Vector3(crate.Position.X, 0f, crate.Position.Z);
+                    crate.Position = CrateDropPosition(player, crate.Position);
                 }
             }
 
@@ -214,7 +214,7 @@ namespace ContainmentDetail.Core.Sim
                     return new InteractResult(false, "carried crate no longer exists");
 
                 held.HeldBy = null;
-                held.Position = new Vector3(held.Position.X, 0f, held.Position.Z);
+                held.Position = CrateDropPosition(player, held.Position);
                 return new InteractResult(true, "released");
             }
 
@@ -244,6 +244,28 @@ namespace ContainmentDetail.Core.Sim
             // client adopts it from the next snapshot like any other change.
             HealthSystem.Recompute(player);
             return new InteractResult(true, "grabbed");
+        }
+
+        /// <summary>
+        /// Where a released crate lands. The carried offset is 0.9m forward —
+        /// deeper than a wall band plus a player radius — so a carrier pressed
+        /// against a wall or closed door would otherwise post the mission
+        /// object through sealed geometry (or into a shelf). If the held
+        /// point, or the midpoint of the drop segment, sits in a solid, the
+        /// crate lands at the carrier's feet instead: the carrier stands
+        /// there, so the spot is provably clear.
+        /// </summary>
+        Vector3 CrateDropPosition(PlayerState carrier, Vector3 held)
+        {
+            var drop = new Vector3(held.X, 0f, held.Z);
+            var mid = new Vector3(
+                (carrier.Position.X + held.X) / 2f, 0f, (carrier.Position.Z + held.Z) / 2f);
+
+            foreach (var solid in _solids)
+                if (solid.OverlapsCircle(drop, 0.25f) || solid.OverlapsCircle(mid, 0.2f))
+                    return new Vector3(carrier.Position.X, 0f, carrier.Position.Z);
+
+            return drop;
         }
 
         /// <summary>Move intent above the stillness deadzone this tick, per player.</summary>
@@ -557,8 +579,13 @@ namespace ContainmentDetail.Core.Sim
                 var medic = _players[medicId];
                 bool targetExists = _players.TryGetValue(medic.TreatingTargetId, out var target);
 
-                // A cancel costs time, never supplies: the kit survives.
+                // A cancel costs time, never supplies: the kit survives. A
+                // medic downed MID-channel cancels like everything else — the
+                // review proved the alternative end to end: an unconscious
+                // medic completing the kneel, and a solo operative
+                // self-reviving through a channel that outlived their fall.
                 if (_movedIntentThisTick.Contains(medicId) ||
+                    medic.LifeState == PlayerLifeState.Downed ||
                     !targetExists ||
                     Movement.DistanceXZ(medic.Position, target.Position) > SimConfig.InteractRange)
                 {
