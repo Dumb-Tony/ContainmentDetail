@@ -471,6 +471,24 @@ namespace ContainmentDetail.Runtime.Tests
         Transform AnomalyMarker() => _host.GetComponentsInChildren<Transform>()
             .FirstOrDefault(t => t.name == "anomaly-thermal");
 
+        /// <summary>
+        /// Waits until at least one MORE snapshot has been applied. Absence
+        /// assertions after this are proven against an applied snapshot, not
+        /// against the defaults of a host that never applied one — the review
+        /// caught exactly that vacuity.
+        /// </summary>
+        IEnumerator WaitForAnotherSnapshot(float timeoutSeconds = 5f)
+        {
+            int applied = _host.LastAppliedTick;
+            float deadline = Time.realtimeSinceStartup + timeoutSeconds;
+            while (_host.LastAppliedTick <= applied)
+            {
+                if (Time.realtimeSinceStartup > deadline)
+                    Assert.Fail("no snapshot was applied while waiting");
+                yield return null;
+            }
+        }
+
         [UnityTest]
         public IEnumerator TheAnomalyReplicatesOnlyWhileOnSomebodysThermal()
         {
@@ -479,10 +497,11 @@ namespace ContainmentDetail.Runtime.Tests
             // The real content file through the real refusing parser — the
             // same file the mission will load.
             _host.LoadAnomaly(System.IO.File.ReadAllText(AnomalyContentPath));
-            yield return WaitForServerTicks(6);
+            yield return WaitForAnotherSnapshot();
 
             // Nobody carries a thermal imager yet: the anomaly exists on the
-            // server, and the wire says nothing.
+            // server, and a post-load snapshot has demonstrably been applied
+            // saying nothing about it.
             Assert.That(_host.ServerWorld.Anomaly, Is.Not.Null);
             Assert.That(_host.LastAnomaly.Present, Is.False,
                 "no imager in the squad, yet the anomaly crossed the wire");
@@ -506,6 +525,24 @@ namespace ContainmentDetail.Runtime.Tests
             var marker = AnomalyMarker();
             Assert.That(marker, Is.Not.Null, "coverage held but no marker was drawn");
             Assert.That(marker.position.x, Is.EqualTo(SimConfig.AnomalySpawnX).Within(0.01f));
+
+            // Revocation: the imager carrier walks to the far corner, out of
+            // the 15m thermal range. Coverage is a role — walking off the job
+            // takes the marker with it, and the wire goes back to zero.
+            float yaw = Mathf.Atan2(1f, -1f);
+            _host.Yaw = yaw;
+            _host.MoveIntent = new Vector2(Mathf.Sin(yaw), Mathf.Cos(yaw));
+            yield return WaitForServerTicks(240);
+            _host.MoveIntent = Vector2.zero;
+            yield return WaitForServerTicks(4);
+            yield return WaitForAnotherSnapshot();
+
+            Assert.That(_host.LastAnomaly.Present, Is.False,
+                "the carrier left range and the anomaly stayed on the wire");
+            Assert.That(_host.LastAnomaly.Position, Is.EqualTo(Vector3.zero),
+                "a revoked anomaly must go back to a zeroed position");
+            Assert.That(AnomalyMarker(), Is.Null,
+                "coverage was lost but the marker survived Retain");
         }
 
         [UnityTest]

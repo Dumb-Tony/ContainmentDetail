@@ -116,9 +116,13 @@ namespace ContainmentDetail.Runtime.Tests
             var snapshot = _host.World.Snapshot();
             var views = _hostObject.GetComponentsInChildren<MeshRenderer>();
 
-            Assert.That(views.Length,
-                Is.EqualTo(snapshot.Players.Count + snapshot.Crates.Count),
-                "one view per player and crate, no more");
+            int expected = snapshot.Players.Count
+                           + snapshot.Crates.Count
+                           + (snapshot.Deployed?.Count ?? 0)
+                           + (snapshot.Doors?.Count ?? 0)
+                           + (snapshot.Circuits?.Count ?? 0);
+            Assert.That(views.Length, Is.EqualTo(expected),
+                "one view per simulated entity, no more");
         }
 
         [UnityTest]
@@ -253,6 +257,26 @@ namespace ContainmentDetail.Runtime.Tests
             var after = _hostObject.transform.Find("Views/crate-1").position;
             Assert.That(Vector3.Distance(before, after), Is.GreaterThan(1f),
                 "the carried crate's view did not follow the carrier");
+        }
+
+        [UnityTest]
+        public IEnumerator TheAnomalyMarkerObeysTheThermalGateInSingleProcess()
+        {
+            _host.LoadAnomaly(System.IO.File.ReadAllText(
+                System.IO.Path.GetFullPath(System.IO.Path.Combine(
+                    Application.dataPath, "..", "..", "content", "anomalies", "graybox-draught.json"))));
+
+            yield return WaitForTicks(3);
+            Assert.That(_hostObject.transform.Find("Views/anomaly-thermal"), Is.Null,
+                "no imager carried, yet the marker was drawn");
+
+            _host.World.GiveItem(WorldHost.LocalPlayerId,
+                ContainmentDetail.Core.Items.ItemCatalog.ThermalImager);
+            yield return WaitForTicks(3);
+
+            var marker = _hostObject.transform.Find("Views/anomaly-thermal");
+            Assert.That(marker, Is.Not.Null, "coverage held but no marker was drawn");
+            Assert.That(marker.position.x, Is.EqualTo(SimConfig.AnomalySpawnX).Within(0.01f));
         }
     }
 }

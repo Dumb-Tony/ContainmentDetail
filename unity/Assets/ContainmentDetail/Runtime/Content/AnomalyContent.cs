@@ -11,7 +11,8 @@ namespace ContainmentDetail.Runtime.Content
     ///
     /// Same posture as <see cref="EquipmentContent"/>: Core trusts validated
     /// data completely, so everything that can be wrong with a file is wrong
-    /// here, loudly, before it gets near the simulation (GDD 20.8 step 6). An
+    /// here, loudly, before it gets near the simulation (GDD 20.8 step 2,
+    /// "validate references, ranges, required licensing fields"). An
     /// anomaly that half-loaded would be worse than one that refused — its
     /// missing triggers are exactly the rules the crew is betting their
     /// procedure on.
@@ -38,6 +39,20 @@ namespace ContainmentDetail.Runtime.Content
 
             var states = ParseStates(root, id);
             var triggers = ParseTriggers(root, id, states);
+            float gradientBlock = DeriveGradientBlock(triggers, id);
+
+            // A gradient-below release authored ABOVE the fence threshold is
+            // satisfied at the bank point while the fence fully holds — the
+            // release becomes an unconditional timer and the anomaly
+            // oscillates bank/release forever, pumping pressure while the
+            // crew's containment works perfectly. Refused here because no
+            // runtime behaviour is the right answer to that content.
+            foreach (var trigger in triggers)
+                if (trigger.When.Kind == SenseKind.GradientBelow &&
+                    trigger.When.ThresholdCelsius > gradientBlock)
+                    throw new ArgumentException(
+                        $"trigger '{trigger.Id}' releases at {trigger.When.ThresholdCelsius}C, " +
+                        $"above the {gradientBlock}C fence — the release would fire while the fence holds");
 
             return new AnomalyDefinition
             {
@@ -45,7 +60,7 @@ namespace ContainmentDetail.Runtime.Content
                 ContentRevision = revision,
                 States = states,
                 Triggers = triggers,
-                GradientBlockC = DeriveGradientBlock(triggers, id),
+                GradientBlockC = gradientBlock,
             };
         }
 
@@ -109,6 +124,14 @@ namespace ContainmentDetail.Runtime.Content
                     throw new ArgumentException(
                         $"trigger '{id}' to-state '{to ?? "(missing)"}' does not exist");
 
+                // A self-transition never changes state but fires forever:
+                // pressure pumped every window, the transition log unbounded,
+                // and every other counter reset each time it fires. No
+                // authored anomaly means that; refusing beats simulating it.
+                if (to == from)
+                    throw new ArgumentException(
+                        $"trigger '{id}' is a self-transition ('{from}' to '{to}')");
+
                 triggers.Add(new AnomalyTriggerDef
                 {
                     Id = id,
@@ -117,7 +140,7 @@ namespace ContainmentDetail.Runtime.Content
                     When = ParseWhen(token["when"] as JObject, id, out float sustainSeconds),
                     WindowTicks = ComputeWindowTicks(
                         sustainSeconds,
-                        token["latencyToleranceMs"]?.Value<int>() ?? 0,
+                        ParseLatencyTolerance(token["latencyToleranceMs"], id),
                         id),
                     PressureDelta = ParsePressureDelta(token["pressureDelta"], id),
                 });
@@ -132,10 +155,23 @@ namespace ContainmentDetail.Runtime.Content
         /// because a number that does nothing is a lie the next author
         /// believes.
         /// </summary>
+        static readonly string[] KnownWhenKeys =
+            { "sense", "radiusMetres", "thresholdCelsius", "sustainSeconds", "itemId" };
+
         static SenseParams ParseWhen(JObject when, string triggerId, out float sustainSeconds)
         {
             if (when == null)
                 throw new ArgumentException($"trigger '{triggerId}' has no when");
+
+            // The schema says additionalProperties:false and nothing else
+            // enforces the schema at load, so the parser must. The stake is
+            // not tidiness: a misspelled "sustainSecconds" is silently zero,
+            // and the window quietly collapses to the latency floor — a
+            // four-second wake becoming a 1.2-second one with no error.
+            foreach (var property in when.Properties())
+                if (Array.IndexOf(KnownWhenKeys, property.Name) < 0)
+                    throw new ArgumentException(
+                        $"trigger '{triggerId}' when has unknown key '{property.Name}'");
 
             var kind = ParseSense(when["sense"]?.Value<string>(), triggerId);
 
@@ -179,11 +215,24 @@ namespace ContainmentDetail.Runtime.Content
         }
 
         /// <summary>
+        /// The longest authorable window: an hour of consecutive ticks. Far
+        /// beyond any mission, and far below the arithmetic cliff — without a
+        /// ceiling, a large-enough sustainSeconds overflows the int cast into
+        /// a NEGATIVE window, which fires on the first satisfied tick. The
+        /// most patient number an author could type becoming the twitchiest
+        /// trigger in the game is exactly the kind of surprise a loader
+        /// exists to refuse.
+        /// </summary>
+        const double MaxWindowMs = 3_600_000;
+
+        /// <summary>
         /// GDD 8.2's fair-under-latency as load-time arithmetic:
         /// ceil(max(sustain, latencyTolerance) / tick). Computed once here so
         /// the runtime counts integer ticks and no float division ever runs
-        /// per evaluation. Refusing a zero window is the point, not an edge
-        /// case — a single-tick spike must never resolve a condition.
+        /// per evaluation. The floor is two ticks, enforced literally: the
+        /// runtime counter fires when it REACHES the window, so a window of
+        /// one is behaviourally the zero this guard's whole rationale
+        /// refuses — a single-tick spike must never resolve a condition.
         /// </summary>
         static int ComputeWindowTicks(float sustainSeconds, int latencyToleranceMs, string triggerId)
         {
@@ -197,9 +246,36 @@ namespace ContainmentDetail.Runtime.Content
                     $"trigger '{triggerId}' has neither sustainSeconds nor latencyToleranceMs — " +
                     "a single-tick spike must never resolve a condition");
 
+            if (ms > MaxWindowMs)
+                throw new ArgumentException(
+                    $"trigger '{triggerId}' authors a window over an hour — no mission is that long");
+
             // The epsilon absorbs binary-fraction noise (0.1s is not exact in a
             // float) so an authored 3.0s window is 90 ticks, never 91.
-            return (int)Math.Ceiling(ms * SimConfig.TickHz / 1000.0 - 1e-6);
+            int ticks = (int)Math.Ceiling(ms * SimConfig.TickHz / 1000.0 - 1e-6);
+            if (ticks < 2)
+                throw new ArgumentException(
+                    $"trigger '{triggerId}' window is under two ticks — " +
+                    "a single-tick spike must never resolve a condition");
+
+            return ticks;
+        }
+
+        /// <summary>
+        /// Read as a double and refused when fractional: Newtonsoft's int
+        /// conversion would quietly round 1000.5, and a loader that rounds is
+        /// a loader whose refusals can be dodged by a decimal point.
+        /// </summary>
+        static int ParseLatencyTolerance(JToken token, string triggerId)
+        {
+            if (token == null) return 0;
+
+            double value = token.Value<double>();
+            int rounded = (int)Math.Round(value);
+            if (Math.Abs(value - rounded) > 1e-9)
+                throw new ArgumentException(
+                    $"trigger '{triggerId}' latencyToleranceMs '{value}' is not an integer");
+            return rounded;
         }
 
         static int ParsePressureDelta(JToken token, string triggerId)

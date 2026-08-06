@@ -29,6 +29,11 @@ namespace ContainmentDetail.Core.Tests
         /// Windows are WindowTicks = ceil(max(sustain, latencyTolerance)/tick):
         /// wake 4s→120, lock-on 0s but 1.2s tolerance→36, heat-wall 2s→60,
         /// gradient-lost 3s→90, sealed 2.5s tolerance→75.
+        ///
+        /// These numbers also live in content/anomalies/graybox-draught.json
+        /// and in Runtime.Tests' AnomalyContentTests parity literals. This
+        /// assembly cannot parse content (Core never learns JSON exists), so
+        /// the weld is by hand: change any copy, change all three.
         /// </summary>
         static AnomalyDefinition Draught() => new AnomalyDefinition
         {
@@ -583,6 +588,173 @@ namespace ContainmentDetail.Core.Tests
                 Assert.That(second.log[i].Tick, Is.EqualTo(first.log[i].Tick), $"transition {i} tick");
                 Assert.That(second.log[i].TriggerId, Is.EqualTo(first.log[i].TriggerId), $"transition {i} trigger");
             }
+        }
+
+        [Test]
+        public void ANonGradientBankIgnoresStaleRefusalPoints()
+        {
+            // The review's resurrection scenario: graze a fence early (refusals
+            // recorded, wall window never filled), then get trapped by a
+            // barrier much later, far away. The bank must anchor where THIS
+            // bank happened — a refusal recorded against the long-dead wall
+            // would sample ambient forever and self-release the trap on
+            // schedule, the exact bug the refused-candidate design fixed.
+            var definition = new AnomalyDefinition
+            {
+                Id = "trap-wisp",
+                ContentRevision = "test",
+                GradientBlockC = 40f,
+                States = new List<AnomalyStateDef>
+                {
+                    new AnomalyStateDef { Id = "roam", Kind = AnomalyStateKind.Active, SpeedMps = 1.0f },
+                    new AnomalyStateDef { Id = "trapped", Kind = AnomalyStateKind.Vulnerable, SpeedMps = 0f },
+                },
+                Triggers = new List<AnomalyTriggerDef>
+                {
+                    new AnomalyTriggerDef
+                    {
+                        Id = "heat-wall", FromStateId = null, ToStateId = "trapped",
+                        When = new SenseParams(SenseKind.PathBlockedByGradient, thresholdCelsius: 40f),
+                        WindowTicks = 300, PressureDelta = -2,
+                    },
+                    new AnomalyTriggerDef
+                    {
+                        Id = "trapped-by-barrier", FromStateId = "roam", ToStateId = "trapped",
+                        When = new SenseParams(SenseKind.EnclosedBy, radiusMetres: 2f, itemId: "portable-barrier"),
+                        WindowTicks = 30, PressureDelta = -1,
+                    },
+                    new AnomalyTriggerDef
+                    {
+                        Id = "gradient-lost", FromStateId = "trapped", ToStateId = "roam",
+                        When = new SenseParams(SenseKind.GradientBelow, thresholdCelsius: 40f),
+                        WindowTicks = 90, PressureDelta = 3,
+                    },
+                },
+            };
+
+            var anomaly = new AnomalySystem(definition, "anomaly-1", new Vector3(0f, 0f, 4.5f));
+            var pressure = new IncidentPressure();
+            var noItems = new List<DeployedItemState>();
+            int tick = 0;
+
+            // Phase 1: graze the fence. The 60C floodlight is the strongest
+            // source, so it drifts south into the 40C isotherm and is refused
+            // for a few dozen ticks — far short of the 300-tick wall window.
+            var bait = new HeatSource("bait", new Vector3(0f, 0f, -6f),
+                SimConfig.BodyHeatC, SimConfig.BodyHeatCoreRadius, SimConfig.BodyHeatFalloffRadius);
+            var fence = new HeatSource("deployed-9", new Vector3(0f, 0f, 2f), 60f,
+                SimConfig.FloodlightCoreRadius, SimConfig.FloodlightFalloffRadius);
+            for (int i = 0; i < 50; i++)
+                anomaly.Step(++tick, new List<HeatSource> { bait, fence }, noItems, pressure);
+            Assert.That(anomaly.State.StateId, Is.EqualTo("roam"),
+                "setup: the graze must not fill the wall window");
+
+            // Phase 2: fence gone; it drifts toward the bait, then all heat
+            // dies and it rests far from the old wall.
+            for (int i = 0; i < 240; i++)
+                anomaly.Step(++tick, new List<HeatSource> { bait }, noItems, pressure);
+            for (int i = 0; i < 10; i++)
+                anomaly.Step(++tick, new List<HeatSource>(), noItems, pressure);
+            var restPosition = anomaly.State.Position;
+
+            // Phase 3: a barrier beside it springs the trap.
+            var barrier = new List<DeployedItemState>
+            {
+                new DeployedItemState
+                {
+                    Id = "deployed-1", DefinitionId = "portable-barrier",
+                    Position = new Vector3(restPosition.X + 1f, 0f, restPosition.Z),
+                    DeployedBy = "p1",
+                },
+            };
+            for (int i = 0; i < 31; i++)
+                anomaly.Step(++tick, new List<HeatSource>(), barrier, pressure);
+            Assert.That(anomaly.State.StateId, Is.EqualTo("trapped"));
+            Assert.That(anomaly.Transitions[0].TriggerId, Is.EqualTo("trapped-by-barrier"));
+
+            // Phase 4: the crew keeps the trap site itself hot. If the bank
+            // point is here, gradient-lost never counts and the trap holds; if
+            // it is the stale phase-1 wall, ambient there fills the release
+            // window and the trap self-releases while being maintained
+            // perfectly.
+            var warm = new List<HeatSource>
+            {
+                new HeatSource("deployed-2", restPosition, 60f,
+                    SimConfig.FloodlightCoreRadius, SimConfig.FloodlightFalloffRadius),
+            };
+            for (int i = 0; i < 200; i++)
+                anomaly.Step(++tick, warm, barrier, pressure);
+
+            Assert.That(anomaly.State.StateId, Is.EqualTo("trapped"),
+                "the bank sampled a stale refusal point from a long-dead wall");
+        }
+
+        [Test]
+        public void TheWildcardRespectsItsExclusions()
+        {
+            // The wildcard's two exclusions — its own target, and any
+            // Contained state — with a sense that is TRUE in the excluded
+            // states, so the exclusion is the only thing standing between
+            // the anomaly and the transition. The shipped draught cannot
+            // exercise this (its wildcard sense needs movement, and the
+            // excluded states cannot move), which is exactly why this probe
+            // definition exists.
+            AnomalySystem Probe(params AnomalyStateDef[] states)
+            {
+                var definition = new AnomalyDefinition
+                {
+                    Id = "wildcard-probe",
+                    ContentRevision = "test",
+                    GradientBlockC = 40f,
+                    States = new List<AnomalyStateDef>(states),
+                    Triggers = new List<AnomalyTriggerDef>
+                    {
+                        new AnomalyTriggerDef
+                        {
+                            Id = "always", FromStateId = null, ToStateId = "snap",
+                            When = new SenseParams(SenseKind.HeatWithin, radiusMetres: 100f),
+                            WindowTicks = 5, PressureDelta = 1,
+                        },
+                    },
+                };
+                return new AnomalySystem(definition, "anomaly-1", Vector3.Zero);
+            }
+
+            var heat = new List<HeatSource>
+            {
+                new HeatSource("p1", Vector3.Zero,
+                    SimConfig.BodyHeatC, SimConfig.BodyHeatCoreRadius, SimConfig.BodyHeatFalloffRadius),
+            };
+            var noItems = new List<DeployedItemState>();
+
+            // Control: from an ordinary state the same sense and window fire
+            // on schedule — proving the two refusals below are the
+            // exclusions, not a dead sense.
+            var pressure = new IncidentPressure();
+            var control = Probe(
+                new AnomalyStateDef { Id = "idle", Kind = AnomalyStateKind.Latent, SpeedMps = 0f },
+                new AnomalyStateDef { Id = "snap", Kind = AnomalyStateKind.Vulnerable, SpeedMps = 0f });
+            for (int t = 1; t <= 5; t++) control.Step(t, heat, noItems, pressure);
+            Assert.That(control.State.StateId, Is.EqualTo("snap"), "control never fired");
+
+            // Exclusion 1: already in the target state.
+            pressure = new IncidentPressure();
+            var atTarget = Probe(
+                new AnomalyStateDef { Id = "snap", Kind = AnomalyStateKind.Vulnerable, SpeedMps = 0f });
+            for (int t = 1; t <= 50; t++) atTarget.Step(t, heat, noItems, pressure);
+            Assert.That(atTarget.Transitions, Is.Empty,
+                "the wildcard fired into its own target");
+            Assert.That(pressure.Value, Is.Zero);
+
+            // Exclusion 2: contained. Nothing may yank it back out of the case.
+            pressure = new IncidentPressure();
+            var contained = Probe(
+                new AnomalyStateDef { Id = "locked", Kind = AnomalyStateKind.Contained, SpeedMps = 0f },
+                new AnomalyStateDef { Id = "snap", Kind = AnomalyStateKind.Vulnerable, SpeedMps = 0f });
+            for (int t = 1; t <= 50; t++) contained.Step(t, heat, noItems, pressure);
+            Assert.That(contained.State.StateId, Is.EqualTo("locked"),
+                "a wildcard pulled a contained anomaly out of its case");
+            Assert.That(contained.Transitions, Is.Empty);
         }
 
         [Test]

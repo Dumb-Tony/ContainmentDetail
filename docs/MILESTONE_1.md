@@ -63,4 +63,7 @@ agreeing across the wire is the criterion demonstrated end to end.
 
 ## Test totals
 
-108 EditMode + 60 PlayMode = **168 tests**, all headless, all green.
+110 EditMode + 67 PlayMode = **177 tests**, all headless, all green. The
+anomaly slice survived a 21-agent adversarial review: 14 confirmed findings
+(two latent Core bugs among them), every one fixed and pinned by a test in
+the same commit.

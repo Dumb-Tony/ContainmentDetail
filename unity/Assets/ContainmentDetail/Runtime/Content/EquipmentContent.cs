@@ -15,9 +15,9 @@ namespace ContainmentDetail.Runtime.Content
     /// the file is wrong *here*, loudly, before it gets near the simulation.
     ///
     /// Every failure is a thrown exception rather than a skipped item. GDD 20.8
-    /// step 6 refuses incompatible content with a clear error — a roster that
-    /// silently loaded four of six items would be worse than one that refused
-    /// to load.
+    /// step 2 validates references and ranges in authored data — this is that
+    /// gate at load, and a roster that silently loaded four of six items would
+    /// be worse than one that refused to load.
     /// </summary>
     public static class EquipmentContent
     {

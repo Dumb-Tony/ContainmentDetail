@@ -15,7 +15,14 @@ namespace ContainmentDetail.Core.Anomaly
         /// <summary>Movement was refused by a hot sample this tick.</summary>
         public readonly bool AdvanceRefusedThisTick;
 
-        /// <summary>Where the anomaly stood when it banked. GradientBelow samples here.</summary>
+        /// <summary>
+        /// Where the WALL was when it banked — the movement candidate the
+        /// gradient refused, not the anomaly's own position, which necessarily
+        /// samples below the block threshold and would self-release the fence
+        /// on schedule. Only when banking happened without a same-tick refusal
+        /// (a non-gradient sense) is this its standing position.
+        /// GradientBelow samples here.
+        /// </summary>
         public readonly Vector3 BankContactPoint;
 
         public AnomalySenseContext(

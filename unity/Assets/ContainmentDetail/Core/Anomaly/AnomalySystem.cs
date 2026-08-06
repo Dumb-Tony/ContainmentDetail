@@ -185,8 +185,17 @@ namespace ContainmentDetail.Core.Anomaly
             // make gradient-lost start counting the moment it banks and the
             // fence self-release on schedule. The keystone breach test caught
             // exactly that.
+            //
+            // Only a SAME-TICK refusal qualifies. A gradient entry always has
+            // one (the sense is the refusal flag, and the consecutive counter
+            // demands it on the firing tick); a non-gradient entry (enclosed-by
+            // and friends) banks where it stands, because a refusal recorded
+            // against some long-dead wall a thousand ticks ago is not where
+            // this bank happened — the adversarial review caught a stale
+            // candidate resurrecting the exact self-release bug this field
+            // exists to prevent.
             if (target.Kind == AnomalyStateKind.Vulnerable)
-                _bankContactPoint = _advanceRefusedThisTick || _lastRefusedCandidate != default
+                _bankContactPoint = _advanceRefusedThisTick
                     ? _lastRefusedCandidate
                     : State.Position;
 
@@ -197,6 +206,11 @@ namespace ContainmentDetail.Core.Anomaly
             _transitions.Add(new Transition(tick, trigger.Id, from, target.Id));
 
             for (int i = 0; i < _counters.Length; i++) _counters[i] = 0;
+
+            // A refusal belongs to the life it was recorded in. Clearing on
+            // every transition keeps the next state from inheriting a wall
+            // that stopped mattering when this one fired.
+            _lastRefusedCandidate = default;
         }
 
         AnomalyStateDef CurrentStateDef() => StateDef(State.StateId);

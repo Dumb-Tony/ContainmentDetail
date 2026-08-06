@@ -117,11 +117,18 @@ namespace ContainmentDetail.Runtime
                 renderer.material.color = hunting ? AnomalyHuntingColour : AnomalyColour;
         }
 
-        /// <summary>Drops views for entities no longer present, e.g. a departed player.</summary>
+        /// <summary>
+        /// Drops views for entities no longer present, e.g. a departed player.
+        ///
+        /// Deliberately no count-comparison early-out: counts match by
+        /// coincidence whenever one live id happens to have no view (a circuit
+        /// with no authored switch position) while one view has gone stale
+        /// (the anomaly marker after coverage was lost) — and then the stale
+        /// view survives exactly when it must not. Membership is the truth;
+        /// a dozen dictionary lookups per snapshot is not a cost.
+        /// </summary>
         public void Retain(ICollection<string> liveIds)
         {
-            if (_views.Count == liveIds.Count) return;
-
             var stale = new List<string>();
             foreach (var pair in _views)
                 if (!liveIds.Contains(pair.Key)) stale.Add(pair.Key);

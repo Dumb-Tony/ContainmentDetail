@@ -120,6 +120,14 @@ namespace ContainmentDetail.Runtime
             return result;
         }
 
+        /// <summary>
+        /// Loads an anomaly from content JSON through the same refusing parser
+        /// the networked host uses, so the editor graybox and the screenshot
+        /// harness exercise the mission's real content path.
+        /// </summary>
+        public void LoadAnomaly(string contentJson) =>
+            World.LoadAnomaly(Content.AnomalyContent.Parse(contentJson));
+
         void SyncViews()
         {
             var snapshot = World.Snapshot();
@@ -143,6 +151,34 @@ namespace ContainmentDetail.Runtime
                     live.Add(item.Id);
                     _views.SyncDeployed(item.Id, item.Position.ToUnity());
                 }
+
+            if (snapshot.Doors != null)
+                foreach (var door in snapshot.Doors)
+                {
+                    live.Add(door.Id);
+                    var solid = SimConfig.DoorSolidFor(door.Id);
+                    _views.SyncDoor(door.Id,
+                        (solid.MinX + solid.MaxX) / 2f, (solid.MinZ + solid.MaxZ) / 2f,
+                        solid.MaxX - solid.MinX, solid.MaxZ - solid.MinZ,
+                        door.Open);
+                }
+
+            if (snapshot.Circuits != null)
+                foreach (var circuit in snapshot.Circuits)
+                {
+                    live.Add(circuit.Id);
+                    _views.SyncSwitch(circuit.Id, circuit.SwitchPosition.ToUnity(), circuit.On);
+                }
+
+            // Same thermal gate as the networked host: the marker exists only
+            // while an imager carrier holds coverage, even in single-process
+            // play — the graybox teaches the real rule or it teaches a lie.
+            if (snapshot.Anomaly != null && World.AnomalyOnThermal())
+            {
+                live.Add("anomaly-thermal");
+                _views.SyncAnomaly("anomaly-thermal",
+                    snapshot.Anomaly.Position.ToUnity(), (byte)snapshot.Anomaly.Kind);
+            }
 
             // Mirrors NetworkedWorldHost: an entity that left the simulation
             // must take its GameObject with it, or a retrieved sensor haunts

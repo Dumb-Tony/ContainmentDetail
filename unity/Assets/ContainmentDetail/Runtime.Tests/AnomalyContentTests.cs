@@ -39,6 +39,12 @@ namespace ContainmentDetail.Runtime.Tests
         [Test]
         public void TheGrayboxDraughtLoadsToTheDefinitionTheCoreTestsProve()
         {
+            // These numbers exist in three places on purpose-with-a-caveat:
+            // the JSON, these literals, and Core.Tests' Draught() builder
+            // (AnomalyRuntimeTests.cs), which cannot reference content because
+            // Core never parses. This test welds JSON to literals; the weld to
+            // Draught() is the reciprocal comments on both builders — change
+            // any copy, change all three.
             var definition = AnomalyContent.Parse(File.ReadAllText(RepoContentPath));
 
             Assert.That(definition.Id, Is.EqualTo("graybox-draught"));
@@ -114,7 +120,7 @@ namespace ContainmentDetail.Runtime.Tests
         [Test]
         public void AMissingWhenIsRefused()
         {
-            // Prose alone is documentation, not a rule. GDD 5.5: the director
+            // Prose alone is documentation, not a rule. GDD 5.4: the director
             // cannot invent untelegraphed powers — nor can a loader.
             Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(
                 triggers: @"[ { ""id"": ""wake"", ""from"": ""latent"", ""to"": ""aware"" } ]")));
@@ -198,6 +204,80 @@ namespace ContainmentDetail.Runtime.Tests
                       ""when"": { ""sense"": ""heat-within"", ""radiusMetres"": 10, ""sustainSeconds"": 2 } },
                     { ""id"": ""wake"", ""from"": ""aware"", ""to"": ""latent"",
                       ""when"": { ""sense"": ""heat-within"", ""radiusMetres"": 10, ""sustainSeconds"": 2 } } ]")));
+        }
+
+        [Test]
+        public void SelfTransitionsAreRefused()
+        {
+            // A self-transition never changes state but fires forever —
+            // pressure pumped every window, every other counter reset.
+            var ex = Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(
+                triggers: @"[ { ""id"": ""loop"", ""from"": ""latent"", ""to"": ""latent"",
+                    ""when"": { ""sense"": ""heat-within"", ""radiusMetres"": 10, ""sustainSeconds"": 2 } } ]")));
+            Assert.That(ex.Message, Does.Contain("self-transition"));
+        }
+
+        [Test]
+        public void AMisspelledWhenKeyIsRefused()
+        {
+            // "sustainSecconds" silently zero would collapse a four-second
+            // wake to the latency floor with no error. The schema says
+            // additionalProperties:false; the parser is where that is real.
+            var ex = Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(
+                triggers: @"[ { ""id"": ""wake"", ""from"": ""latent"", ""to"": ""aware"",
+                    ""when"": { ""sense"": ""heat-within"", ""radiusMetres"": 10, ""sustainSecconds"": 4 },
+                    ""latencyToleranceMs"": 1200 } ]")));
+            Assert.That(ex.Message, Does.Contain("sustainSecconds"));
+        }
+
+        [Test]
+        public void ASubTickWindowIsRefused()
+        {
+            // WindowTicks 1 fires on the first satisfied tick, exactly like
+            // the zero the loader always refused. The floor is two ticks.
+            var ex = Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(
+                triggers: @"[ { ""id"": ""wake"", ""from"": ""latent"", ""to"": ""aware"",
+                    ""when"": { ""sense"": ""heat-within"", ""radiusMetres"": 10 },
+                    ""latencyToleranceMs"": 20 } ]")));
+            Assert.That(ex.Message, Does.Contain("single-tick"));
+        }
+
+        [Test]
+        public void AnAbsurdWindowIsRefusedBeforeItOverflows()
+        {
+            // Without the ceiling, ~7.2e7 sustain seconds overflowed the int
+            // cast into a NEGATIVE window — the most patient number an author
+            // could type becoming an instant-fire trigger.
+            var ex = Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(
+                triggers: @"[ { ""id"": ""wake"", ""from"": ""latent"", ""to"": ""aware"",
+                    ""when"": { ""sense"": ""heat-within"", ""radiusMetres"": 10, ""sustainSeconds"": 1e8 } } ]")));
+            Assert.That(ex.Message, Does.Contain("hour"));
+        }
+
+        [Test]
+        public void FractionalLatencyToleranceIsRefused()
+        {
+            Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(
+                triggers: @"[ { ""id"": ""wake"", ""from"": ""latent"", ""to"": ""aware"",
+                    ""when"": { ""sense"": ""heat-within"", ""radiusMetres"": 10 },
+                    ""latencyToleranceMs"": 1000.5 } ]")));
+        }
+
+        [Test]
+        public void AReleaseThresholdAboveTheFenceIsRefused()
+        {
+            // Released above the fence temperature, the release is satisfied
+            // at the bank point while the fence fully holds: an unconditional
+            // timer, oscillating bank/release forever and pumping pressure
+            // against a crew whose containment works perfectly.
+            var ex = Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(
+                triggers: @"[
+                    { ""id"": ""heat-wall"", ""from"": ""latent"", ""to"": ""aware"",
+                      ""when"": { ""sense"": ""path-blocked-by-gradient"", ""thresholdCelsius"": 40 },
+                      ""latencyToleranceMs"": 2000 },
+                    { ""id"": ""gradient-lost"", ""from"": ""aware"", ""to"": ""latent"",
+                      ""when"": { ""sense"": ""gradient-below"", ""thresholdCelsius"": 45, ""sustainSeconds"": 3 } } ]")));
+            Assert.That(ex.Message, Does.Contain("fence"));
         }
 
         [Test]
