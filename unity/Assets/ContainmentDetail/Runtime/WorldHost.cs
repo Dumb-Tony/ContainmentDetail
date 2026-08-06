@@ -25,6 +25,16 @@ namespace ContainmentDetail.Runtime
         [Tooltip("Ticks the world even with no input, so remote motion keeps running.")]
         [SerializeField] bool runWhenIdle = true;
 
+        [Tooltip("Which registered map this world runs. Set before the component wakes.")]
+        [SerializeField] string mapId = "arena";
+
+        /// <summary>Settable only before Awake — the world seeds from it once.</summary>
+        public string MapId
+        {
+            get => mapId;
+            set => mapId = value;
+        }
+
         [Header("Presentation")]
         [SerializeField] Transform viewRoot;
 
@@ -40,7 +50,7 @@ namespace ContainmentDetail.Runtime
 
         void Awake()
         {
-            World = new WorldState();
+            World = new WorldState(Maps.ById(mapId) ?? Maps.Arena);
             _tick = new TickService();
             World.AddPlayer(LocalPlayerId, "operative");
 
@@ -181,7 +191,7 @@ namespace ContainmentDetail.Runtime
                 foreach (var door in snapshot.Doors)
                 {
                     live.Add(door.Id);
-                    var solid = SimConfig.DoorSolidFor(door.Id);
+                    var solid = World.Map.DoorSolidFor(door.Id);
                     _views.SyncDoor(door.Id,
                         (solid.MinX + solid.MaxX) / 2f, (solid.MinZ + solid.MaxZ) / 2f,
                         solid.MaxX - solid.MinX, solid.MaxZ - solid.MinZ,

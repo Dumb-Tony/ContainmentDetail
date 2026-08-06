@@ -67,7 +67,13 @@ agreeing across the wire is the criterion demonstrated end to end.
   and consumes the trauma kit on completion only; the escapability invariant
   (Critical 50% = 2.10 m/s > drawn 2.0 m/s) pinned by a content-vs-config
   test. Downed (9.5) is deliberately out, with its socket reserved.
-- **A graybox map** beyond the flat arena.
+- ~~A graybox map beyond the flat arena~~ — done: **plant-room-b1**, the
+  graybox-draught incident site (dock, dogleg stairwell, fence-width service
+  corridor, sealed plant room with the designed unpowered long way round, a
+  generator room powering both doors). Compiled map data injected at world
+  construction; the default arena fixture is untouched; connectivity proven
+  by flood-fill; every mission beat is a deterministic test; the playable
+  scene runs it.
 - **The field tablet UI** — `NetworkedWorldHost.Observations` is the data it
   will read; nothing renders it yet.
 

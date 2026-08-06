@@ -38,10 +38,12 @@ namespace ContainmentDetail.Runtime.Tests
             yield return null;
             yield return null;
 
-            var host = _bootstrapObject.GetComponent<WorldHost>();
+            var host = _bootstrapObject.GetComponentInChildren<WorldHost>();
             Assert.That(host, Is.Not.Null, "the bootstrap must add its own host");
             Assert.That(host.World, Is.Not.Null);
-            Assert.That(_bootstrapObject.GetComponent<LocalInputSource>(), Is.Not.Null);
+            Assert.That(host.World.Map.Id, Is.EqualTo("plant-room-b1"),
+                "the playable scene runs the incident site, not the fixture");
+            Assert.That(_bootstrapObject.GetComponentInChildren<LocalInputSource>(), Is.Not.Null);
 
             Assert.That(host.World.Anomaly, Is.Not.Null,
                 "the graybox-draught must load through the real content path");
@@ -56,8 +58,8 @@ namespace ContainmentDetail.Runtime.Tests
 
             Assert.That(GameObject.Find("GrayboxArena"), Is.Not.Null, "no arena shell");
             Assert.That(Camera.main, Is.Not.Null, "no camera frames the arena");
-            Assert.That(host.World.AnomalyOnThermal(), Is.True,
-                "the imager carrier at spawn is inside thermal range — the marker should show");
+            Assert.That(host.World.AnomalyOnThermal(), Is.False,
+                "the dock spawn is 22.8m out — coverage is a walk, not a given");
         }
     }
 }

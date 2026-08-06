@@ -27,6 +27,29 @@ namespace ContainmentDetail.Runtime.Net
         [Header("Presentation")]
         [SerializeField] Transform viewRoot;
 
+        [Header("Session")]
+        [Tooltip("Which registered map the server runs. Clients learn it from the session, never assume it.")]
+        [SerializeField] string mapId = "arena";
+
+        /// <summary>Server-side map selection; settable only before spawn.</summary>
+        public string ServerMapId
+        {
+            get => mapId;
+            set => mapId = value;
+        }
+
+        /// <summary>
+        /// The map this session runs, as this peer knows it. On the server it
+        /// is the constructed world's map; on a client it arrives once via
+        /// the session RPC and resolves against the compiled registry — an id
+        /// is not geometry, and an unknown id refuses the session loudly
+        /// (GDD 20.8) rather than guessing.
+        /// </summary>
+        public string SessionMapId { get; private set; }
+
+        MapDefinition _sessionMap;
+        bool _sessionRefused;
+
         /// <summary>Server only. Null on a pure client, and that is the point.</summary>
         WorldState _world;
         TickService _tick;
@@ -86,7 +109,9 @@ namespace ContainmentDetail.Runtime.Net
 
             if (IsServer)
             {
-                _world = new WorldState();
+                _world = new WorldState(Maps.ById(mapId) ?? Maps.Arena);
+                _sessionMap = _world.Map;
+                SessionMapId = _world.Map.Id;
                 _tick = new TickService();
 
                 foreach (var clientId in NetworkManager.ConnectedClientsIds) AddPlayer(clientId);
@@ -112,6 +137,12 @@ namespace ContainmentDetail.Runtime.Net
         {
             string id = PlayerIdFor(clientId);
             if (_world.HasPlayer(id)) return;
+
+            // The session handshake: one map id, once, at join — never per
+            // snapshot. The joining client resolves it against the compiled
+            // registry or refuses.
+            SessionRpc(_world.Map.Id,
+                RpcTarget.Single(clientId, RpcTargetUse.Temp));
 
             _world.AddPlayer(id, id);
 
@@ -589,6 +620,27 @@ namespace ContainmentDetail.Runtime.Net
         void InteractRefusedRpc(string reason, RpcParams rpcParams = default) =>
             Debug.Log($"[net] interact refused: {reason}");
 
+        /// <summary>
+        /// The session establishment: which compiled map this world runs. A
+        /// client that cannot resolve the id refuses the session — applying
+        /// snapshots against guessed geometry would mispredict at every wall.
+        /// </summary>
+        [Rpc(SendTo.SpecifiedInParams)]
+        void SessionRpc(string sessionMapId, RpcParams rpcParams = default)
+        {
+            var map = Maps.ById(sessionMapId);
+            if (map == null)
+            {
+                Debug.LogError(
+                    $"[net] session refused: this build has no map '{sessionMapId}' — update the client");
+                _sessionRefused = true;
+                return;
+            }
+
+            _sessionMap = map;
+            SessionMapId = map.Id;
+        }
+
         [Rpc(SendTo.NotServer)]
         void SnapshotRpc(WorldSnapshotPayload payload) => ApplySnapshot(payload);
 
@@ -596,6 +648,11 @@ namespace ContainmentDetail.Runtime.Net
 
         void ApplySnapshot(WorldSnapshotPayload payload)
         {
+            // No session, no snapshot: a payload can outrun the session RPC
+            // on a fresh connection, and applying it against no geometry (or
+            // refused geometry) would be a guess wearing a world's clothes.
+            if (_sessionMap == null || _sessionRefused) return;
+
             LastAppliedTick = payload.Tick;
             MissionComplete = payload.MissionComplete;
 
@@ -613,16 +670,17 @@ namespace ContainmentDetail.Runtime.Net
             // during reconciliation, and that replay must collide with THIS
             // snapshot's door set — the authoritative geometry is already in
             // hand, so replaying against the previous snapshot's solids would
-            // be a stale collision by choice, not by latency.
+            // be a stale collision by choice, not by latency. The map's
+            // statics are the stable prefix; only the door tail changes.
             if (payload.Doors != null)
             {
-                var solids = new List<ContainmentDetail.Core.Sim.Aabb>();
+                var solids = new List<ContainmentDetail.Core.Sim.Aabb>(_sessionMap.StaticSolids);
                 foreach (var d in payload.Doors)
                 {
                     string id = d.Id.ToString();
                     live.Add(id);
 
-                    var solid = SimConfig.DoorSolidFor(id);
+                    var solid = _sessionMap.DoorSolidFor(id);
                     _views.SyncDoor(id,
                         (solid.MinX + solid.MaxX) / 2f, (solid.MinZ + solid.MaxZ) / 2f,
                         solid.MaxX - solid.MinX, solid.MaxZ - solid.MinZ,
@@ -710,7 +768,7 @@ namespace ContainmentDetail.Runtime.Net
                 {
                     string id = c.Id.ToString();
                     live.Add(id);
-                    if (SimConfig.SwitchPositionFor(id, out float sx, out float sz))
+                    if (_sessionMap.SwitchPositionFor(id, out float sx, out float sz))
                         _views.SyncSwitch(id, new Vector3(sx, 0f, sz), c.On);
                 }
 

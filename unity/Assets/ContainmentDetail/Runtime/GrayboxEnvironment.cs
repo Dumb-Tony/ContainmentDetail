@@ -19,8 +19,17 @@ namespace ContainmentDetail.Runtime
         static readonly Color WallColour = new Color(0.30f, 0.33f, 0.35f);
         static readonly Color ExtractionColour = new Color(0.24f, 0.42f, 0.30f);
 
-        /// <summary>Builds floor, walls, the extraction disc and lighting under one root.</summary>
-        public static GameObject BuildShell(float extent = SimConfig.WorldHalfExtent)
+        /// <summary>The arena shell — the fixture geometry, no interior walls.</summary>
+        public static GameObject BuildShell(float extent = SimConfig.WorldHalfExtent) =>
+            BuildShell(Maps.Arena, extent);
+
+        /// <summary>
+        /// Builds floor, perimeter, the map's static solids, the extraction
+        /// disc and lighting under one root. Walls are drawn FROM
+        /// map.StaticSolids — the view and the sim are two renderings of one
+        /// definition, never re-typed constants.
+        /// </summary>
+        public static GameObject BuildShell(MapDefinition map, float extent = SimConfig.WorldHalfExtent)
         {
             var root = new GameObject("GrayboxArena");
 
@@ -40,12 +49,21 @@ namespace ContainmentDetail.Runtime
             Primitive(PrimitiveType.Cube, root, "Wall_W",
                 new Vector3(-extent, height / 2f, 0f), new Vector3(thickness, height, span), WallColour);
 
+            for (int i = 0; i < map.StaticSolids.Count; i++)
+            {
+                var solid = map.StaticSolids[i];
+                Primitive(PrimitiveType.Cube, root, $"Static_{i}",
+                    new Vector3((solid.MinX + solid.MaxX) / 2f, height / 2f, (solid.MinZ + solid.MaxZ) / 2f),
+                    new Vector3(solid.MaxX - solid.MinX, height, solid.MaxZ - solid.MinZ),
+                    WallColour);
+            }
+
             // The disc marks a rule, not an obstacle — but its collider is
             // harmless (nothing here is physics-simulated), and keeping it
             // lets this run identically in play mode and editor batchmode.
             Primitive(PrimitiveType.Cylinder, root, "ExtractionZone",
-                new Vector3(SimConfig.ExtractionX, 0.02f, SimConfig.ExtractionZ),
-                new Vector3(SimConfig.ExtractionRadius * 2f, 0.02f, SimConfig.ExtractionRadius * 2f),
+                new Vector3(map.ExtractionX, 0.02f, map.ExtractionZ),
+                new Vector3(map.ExtractionRadius * 2f, 0.02f, map.ExtractionRadius * 2f),
                 ExtractionColour);
 
             var lightObject = new GameObject("KeyLight");

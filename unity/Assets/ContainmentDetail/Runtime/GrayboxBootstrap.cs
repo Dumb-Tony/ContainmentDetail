@@ -23,11 +23,20 @@ namespace ContainmentDetail.Runtime
 
         void Awake()
         {
-            GrayboxEnvironment.BuildShell();
+            // The playable scene runs the incident site, not the fixture.
+            GrayboxEnvironment.BuildShell(Maps.PlantRoom);
             GrayboxEnvironment.BuildCamera(new GameObject("CameraRig"));
 
-            _host = gameObject.AddComponent<WorldHost>();
-            gameObject.AddComponent<LocalInputSource>();
+            // The host lives on an inactive child just long enough to be
+            // told which map to seed — Awake fires on activation, and the
+            // world seeds exactly once, at construction.
+            var hostObject = new GameObject("WorldHost");
+            hostObject.transform.SetParent(transform, false);
+            hostObject.SetActive(false);
+            _host = hostObject.AddComponent<WorldHost>();
+            _host.MapId = Maps.PlantRoom.Id;
+            hostObject.AddComponent<LocalInputSource>();
+            hostObject.SetActive(true);
         }
 
         void Start()
@@ -45,7 +54,8 @@ namespace ContainmentDetail.Runtime
                     Path.Combine(contentRoot, "equipment", "items.json")));
                 _host.LoadAnomaly(File.ReadAllText(
                     Path.Combine(contentRoot, "anomalies", "graybox-draught.json")));
-                _contentNote = "graybox-draught loaded — it wakes if warmth lingers within 12m";
+                _contentNote = "graybox-draught is in the plant room, NW — " +
+                    "it wakes if warmth lingers within 12m, and walls are not warmth's problem";
             }
             catch (System.Exception exception)
             {

@@ -91,6 +91,8 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(_manager.IsHost, Is.True);
             Assert.That(_host.ServerWorld, Is.Not.Null, "server must own a WorldState");
             Assert.That(_host.ServerWorld.Snapshot().Crates.Count, Is.EqualTo(3));
+            Assert.That(_host.SessionMapId, Is.EqualTo("arena"),
+                "the session must know which map it runs");
         }
 
         [UnityTest]

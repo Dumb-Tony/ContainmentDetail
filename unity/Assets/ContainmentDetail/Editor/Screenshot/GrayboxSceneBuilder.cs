@@ -33,7 +33,7 @@ namespace ContainmentDetail.EditorTools
 
             // The same shell the playable scene builds — the room a player
             // walks and the room a screenshot shows must be the same room.
-            var root = Runtime.GrayboxEnvironment.BuildShell(extent);
+            var root = Runtime.GrayboxEnvironment.BuildShell(world.Map, extent);
 
             foreach (var crate in snapshot.Crates)
             {
@@ -77,7 +77,7 @@ namespace ContainmentDetail.EditorTools
 
             foreach (var door in snapshot.Doors)
             {
-                var solid = SimConfig.DoorSolidFor(door.Id);
+                var solid = world.Map.DoorSolidFor(door.Id);
                 Primitive(PrimitiveType.Cube, root, $"Door_{door.Id}",
                     new Vector3((solid.MinX + solid.MaxX) / 2f, door.Open ? 0.05f : 1f, (solid.MinZ + solid.MaxZ) / 2f),
                     new Vector3(solid.MaxX - solid.MinX, door.Open ? 0.1f : 2f, solid.MaxZ - solid.MinZ),
