@@ -568,6 +568,12 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(_host.LocalConditions, Has.Count.EqualTo(1));
             Assert.That(_host.LocalConditions[0].Stabilized, Is.False);
 
+            // The wire-to-prediction seam the review found untested: the law
+            // must reach PREDICTION, not just the HUD surface — a client
+            // whose prediction still runs at 100 rubber-crawls forever.
+            Assert.That(_host.Prediction.SpeedPct, Is.EqualTo((byte)70),
+                "the snapshot's speed law never reached prediction");
+
             _host.RequestTreatSelf();
             yield return WaitForServerTicks(SimConfig.TreatChannelTicks + 8);
             yield return WaitForAnotherSnapshot();
@@ -575,9 +581,49 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(player.Conditions[0].Stabilized, Is.True, "the kneel never completed");
             Assert.That(_host.LocalMoveSpeedPct, Is.EqualTo((byte)85),
                 "stabilized speed never replicated");
+            Assert.That(_host.Prediction.SpeedPct, Is.EqualTo((byte)85),
+                "prediction did not adopt the stabilized law");
             Assert.That(_host.LocalConditions[0].Stabilized, Is.True);
             Assert.That(_host.LocalInventory, Does.Not.Contain("trauma-kit"),
                 "the consumed kit is still shown as carried");
+        }
+
+        [Test]
+        public void HazardProximityBandsFollowTheContract()
+        {
+            // The body-tell's whole contract, pinned: nothing for a missing,
+            // latent, banked or contained anomaly; 1-3 in thirds of the 4m
+            // range for aware/hunting; hard zero beyond it. Before this test
+            // the band mapping had no coverage at all — inverting the bands
+            // kept every test green.
+            var at = new System.Numerics.Vector3(0f, 0f, 0f);
+            Core.Anomaly.AnomalyState Anomaly(Core.Anomaly.AnomalyStateKind kind, float distance) =>
+                new Core.Anomaly.AnomalyState
+                {
+                    Id = "anomaly-1", DefinitionId = "test",
+                    Position = new System.Numerics.Vector3(distance, 0f, 0f),
+                    StateId = "s", Kind = kind,
+                };
+
+            Assert.That(NetworkedWorldHost.HazardProximityFor(at, null), Is.EqualTo((byte)0));
+            Assert.That(NetworkedWorldHost.HazardProximityFor(
+                at, Anomaly(Core.Anomaly.AnomalyStateKind.Latent, 1f)), Is.EqualTo((byte)0),
+                "a latent anomaly must not telegraph");
+            Assert.That(NetworkedWorldHost.HazardProximityFor(
+                at, Anomaly(Core.Anomaly.AnomalyStateKind.Vulnerable, 1f)), Is.EqualTo((byte)0),
+                "a banked anomaly must not telegraph");
+            Assert.That(NetworkedWorldHost.HazardProximityFor(
+                at, Anomaly(Core.Anomaly.AnomalyStateKind.Contained, 1f)), Is.EqualTo((byte)0));
+
+            Assert.That(NetworkedWorldHost.HazardProximityFor(
+                at, Anomaly(Core.Anomaly.AnomalyStateKind.Hunting, 1f)), Is.EqualTo((byte)3));
+            Assert.That(NetworkedWorldHost.HazardProximityFor(
+                at, Anomaly(Core.Anomaly.AnomalyStateKind.Active, 2f)), Is.EqualTo((byte)2));
+            Assert.That(NetworkedWorldHost.HazardProximityFor(
+                at, Anomaly(Core.Anomaly.AnomalyStateKind.Hunting, 3.5f)), Is.EqualTo((byte)1));
+            Assert.That(NetworkedWorldHost.HazardProximityFor(
+                at, Anomaly(Core.Anomaly.AnomalyStateKind.Hunting, 4.5f)), Is.EqualTo((byte)0),
+                "beyond the range the tell is silent");
         }
 
         [UnityTest]

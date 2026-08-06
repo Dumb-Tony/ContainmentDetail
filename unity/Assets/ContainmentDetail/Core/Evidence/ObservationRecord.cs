@@ -182,7 +182,12 @@ namespace ContainmentDetail.Core.Evidence
         /// <summary>Who tripped it. Empty when ambiguous — more than one candidate.</summary>
         public readonly string SubjectId;
 
-        /// <summary>Authored evidenceRules join key. Empty in this slice.</summary>
+        /// <summary>
+        /// Authored join key: the evidenceRules entry this observation
+        /// realises, or — on injury records — the capability that landed it.
+        /// The two id namespaces are disjoint in content; the record's Kind
+        /// says which one this is. Empty when nothing joins.
+        /// </summary>
         public readonly string EvidenceRuleId;
 
         public ObservationProvenance(string subjectId, string evidenceRuleId)

@@ -72,6 +72,12 @@ namespace ContainmentDetail.Runtime.Content
         /// truth in the ignored set until their systems exist — a capability
         /// that half-ran would be worse than one that visibly does not run.
         /// </summary>
+        static readonly string[] KnownCapabilityKeys =
+        {
+            "id", "availableInStates", "effect", "rangeMetres", "cooldownMs",
+            "latencyToleranceMs", "compounding", "applies", "counterableBy",
+        };
+
         static List<AnomalyCapabilityDef> ParseCapabilities(JObject root, List<AnomalyStateDef> states)
         {
             var capabilities = new List<AnomalyCapabilityDef>();
@@ -83,7 +89,28 @@ namespace ContainmentDetail.Runtime.Content
             var seen = new HashSet<string>();
             foreach (var token in array)
             {
-                if (token["applies"] is not JArray appliesArray) continue;
+                // The ParseWhen lesson, applied here: a misspelled
+                // "coolDownMs" silently zero would land a contact every
+                // window instead of every three seconds. Unknown keys refuse
+                // on EVERY capability — the no-applies ones too, because a
+                // typo'd "applies" key is how a wound capability silently
+                // becomes decorative.
+                if (token is JObject capabilityObject)
+                    foreach (var property in capabilityObject.Properties())
+                        if (Array.IndexOf(KnownCapabilityKeys, property.Name) < 0)
+                            throw new ArgumentException(
+                                $"capability '{token["id"]?.Value<string>() ?? "(unnamed)"}' " +
+                                $"has unknown key '{property.Name}'");
+
+                var appliesToken = token["applies"];
+                if (appliesToken == null) continue;
+
+                // Present-but-wrong-type is not the ignored set; it is a
+                // mistake wearing the ignored set's coat.
+                if (appliesToken is not JArray appliesArray)
+                    throw new ArgumentException(
+                        $"capability '{token["id"]?.Value<string>() ?? "(unnamed)"}' " +
+                        "applies must be an array");
 
                 string id = ContentParsing.RequireId(token["id"]?.Value<string>(), "capability");
                 if (!seen.Add(id))
@@ -113,10 +140,23 @@ namespace ContainmentDetail.Runtime.Content
                 int cooldownMs = ParseNonNegativeMs(token["cooldownMs"], $"capability '{id}'", "cooldownMs");
 
                 var applies = new List<ConditionApplication>(appliesArray.Count);
+                var appliedKinds = new HashSet<ConditionKind>();
                 foreach (var applyToken in appliesArray)
-                    applies.Add(new ConditionApplication(
+                {
+                    var application = new ConditionApplication(
                         ParseCondition(applyToken["condition"]?.Value<string>(), id),
-                        ParseSeverity(applyToken["severity"]?.Value<string>(), id)));
+                        ParseSeverity(applyToken["severity"]?.Value<string>(), id));
+
+                    // Two entries with the same kind share a SourceId, so the
+                    // second would Find the condition the first just created
+                    // and compound it INSIDE one landed contact — a first
+                    // touch jumping straight past the authored severity.
+                    if (!appliedKinds.Add(application.Kind))
+                        throw new ArgumentException(
+                            $"capability '{id}' applies the same condition twice");
+
+                    applies.Add(application);
+                }
 
                 capabilities.Add(new AnomalyCapabilityDef
                 {

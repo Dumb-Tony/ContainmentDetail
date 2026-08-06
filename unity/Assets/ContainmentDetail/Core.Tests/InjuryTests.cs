@@ -133,21 +133,79 @@ namespace ContainmentDetail.Core.Tests
         [Test]
         public void TheCooldownIsPerVictimNeverShared()
         {
-            // One operative cannot soak for the squad: both players in range
-            // take their own contact on the same tick.
+            // One operative cannot soak for the squad. The synchronized case
+            // (both hit on the same tick) is necessary but not sufficient —
+            // the review showed a shared, end-of-tick-deferred cooldown passes
+            // it. The staggered case is the real proof: p2's first contact
+            // lands INSIDE p1's cooldown, and each victim's rhythm is their
+            // own dwell plus their own cooldown, uncoupled.
             var anomaly = new AnomalySystem(ChillWisp(), "anomaly-1", Vector3.Zero);
             var pressure = new IncidentPressure();
-            var heat = new List<HeatSource>
+
+            var p1Only = new List<HeatSource>
+            {
+                PlayerHeat("p1", new Vector3(0.5f, 0f, 0f)),
+                PlayerHeat("p2", new Vector3(6f, 0f, 0f)),
+            };
+            var both = new List<HeatSource>
             {
                 PlayerHeat("p1", new Vector3(0.5f, 0f, 0f)),
                 PlayerHeat("p2", new Vector3(-0.5f, 0f, 0f)),
             };
 
-            for (int t = 1; t <= 8; t++) anomaly.Step(t, heat, NoItems, pressure);
+            var p1Contacts = new List<int>();
+            var p2Contacts = new List<int>();
+            for (int t = 1; t <= 160; t++)
+            {
+                anomaly.Step(t, t < 50 ? p1Only : both, NoItems, pressure);
+                foreach (var contact in anomaly.ContactsThisTick)
+                    (contact.PlayerId == "p1" ? p1Contacts : p2Contacts).Add(t);
+            }
 
-            Assert.That(anomaly.ContactsThisTick, Has.Count.EqualTo(2));
-            Assert.That(anomaly.ContactsThisTick[0].PlayerId, Is.EqualTo("p1"));
-            Assert.That(anomaly.ContactsThisTick[1].PlayerId, Is.EqualTo("p2"));
+            Assert.That(p1Contacts, Is.EqualTo(new[] { 8, 98 }),
+                "p1's rhythm is their own dwell and cooldown");
+            Assert.That(p2Contacts, Is.EqualTo(new[] { 57, 147 }),
+                "p2's first contact lands inside p1's cooldown — nobody soaks for the squad");
+        }
+
+        [Test]
+        public void AKneelingMedicIsStationaryByRule()
+        {
+            var world = new WorldState();
+            var player = world.AddPlayer("p1", "op");
+            world.GiveItem("p1", ItemCatalog.TraumaKit);
+            player.Conditions.Add(new ConditionState
+            {
+                Kind = ConditionKind.MobilityInjury,
+                Severity = ConditionSeverity.Serious,
+                SourceId = "test",
+            });
+            HealthSystem.Recompute(player);
+            Assert.That(world.BeginTreat("p1", "p1").Ok, Is.True);
+
+            // Sub-deadzone intent every tick: below the cancel threshold, so
+            // the kneel continues — and the kneel means it must move NOTHING.
+            // Without the rule, this crept ~0.8m across the channel while
+            // "kneeling", never tripping the movement cancel.
+            var start = player.Position;
+            int seq = 0;
+            for (int i = 0; i < SimConfig.TreatChannelTicks; i++)
+            {
+                world.SetInput("p1", new InputCommand(++seq, 0.09f, 0f, 0f));
+                world.Step(Dt);
+            }
+
+            Assert.That(player.Position.X, Is.EqualTo(start.X), "a kneeling medic crept");
+            Assert.That(player.Position.Z, Is.EqualTo(start.Z), "a kneeling medic crept");
+            Assert.That(player.Conditions[0].Stabilized, Is.True,
+                "sub-deadzone intent must not cancel the kneel");
+
+            // And the same intent moves a player who is NOT kneeling.
+            var walker = world.AddPlayer("p2", "op");
+            world.SetInput("p2", new InputCommand(1, 0.09f, 0f, 0f));
+            world.Step(Dt);
+            Assert.That(walker.Position.X, Is.GreaterThan(0f),
+                "the stationary rule applies to kneeling, not to walking");
         }
 
         [Test]

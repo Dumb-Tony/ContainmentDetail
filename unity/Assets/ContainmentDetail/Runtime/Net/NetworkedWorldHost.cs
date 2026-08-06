@@ -157,9 +157,10 @@ namespace ContainmentDetail.Runtime.Net
         /// The coarse body-tell: 0 outside 4m of an aware/hunting anomaly,
         /// 1-3 in thirds as it closes. Computed from server positions at
         /// broadcast time; directionless by design, so it warns without ever
-        /// substituting for thermal coverage.
+        /// substituting for thermal coverage. Public and pure so the band
+        /// contract is testable — the review found it had none.
         /// </summary>
-        static byte HazardProximityFor(
+        public static byte HazardProximityFor(
             System.Numerics.Vector3 playerPosition,
             ContainmentDetail.Core.Anomaly.AnomalyState anomaly)
         {
@@ -604,6 +605,30 @@ namespace ContainmentDetail.Runtime.Net
             var live = new HashSet<string>();
             string localId = LocalPlayerId;
 
+            // Doors FIRST: the players loop below replays pending inputs
+            // during reconciliation, and that replay must collide with THIS
+            // snapshot's door set — the authoritative geometry is already in
+            // hand, so replaying against the previous snapshot's solids would
+            // be a stale collision by choice, not by latency.
+            if (payload.Doors != null)
+            {
+                var solids = new List<ContainmentDetail.Core.Sim.Aabb>();
+                foreach (var d in payload.Doors)
+                {
+                    string id = d.Id.ToString();
+                    live.Add(id);
+
+                    var solid = SimConfig.DoorSolidFor(id);
+                    _views.SyncDoor(id,
+                        (solid.MinX + solid.MaxX) / 2f, (solid.MinZ + solid.MaxZ) / 2f,
+                        solid.MaxX - solid.MinX, solid.MaxZ - solid.MinZ,
+                        d.Open);
+
+                    if (!d.Open) solids.Add(solid);
+                }
+                _prediction?.SetSolids(solids);
+            }
+
             if (payload.Players != null)
                 foreach (var p in payload.Players)
                 {
@@ -672,27 +697,6 @@ namespace ContainmentDetail.Runtime.Net
                     live.Add(id);
                     _views.SyncDeployed(id, d.Position);
                 }
-
-            if (payload.Doors != null)
-            {
-                // Prediction must collide with what the server collides with.
-                // Geometry is static config; only openness crosses the wire.
-                var solids = new List<ContainmentDetail.Core.Sim.Aabb>();
-                foreach (var d in payload.Doors)
-                {
-                    string id = d.Id.ToString();
-                    live.Add(id);
-
-                    var solid = SimConfig.DoorSolidFor(id);
-                    _views.SyncDoor(id,
-                        (solid.MinX + solid.MaxX) / 2f, (solid.MinZ + solid.MaxZ) / 2f,
-                        solid.MaxX - solid.MinX, solid.MaxZ - solid.MinZ,
-                        d.Open);
-
-                    if (!d.Open) solids.Add(solid);
-                }
-                _prediction?.SetSolids(solids);
-            }
 
             if (payload.Circuits != null)
                 foreach (var c in payload.Circuits)

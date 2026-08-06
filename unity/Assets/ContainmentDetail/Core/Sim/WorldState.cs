@@ -236,14 +236,24 @@ namespace ContainmentDetail.Core.Sim
                 var input = queue.Dequeue();
                 var player = pair.Value;
 
-                player.Yaw = input.Yaw;
-                player.Position = Movement.ApplyMoveIntent(
-                    player.Position, input.MoveX, input.MoveZ, deltaSeconds, _solids,
-                    player.MoveSpeedPct);
-
                 float intentSquared = input.MoveX * input.MoveX + input.MoveZ * input.MoveZ;
-                if (intentSquared > SimConfig.TreatStillnessDeadzone * SimConfig.TreatStillnessDeadzone)
-                    _movedIntentThisTick.Add(pair.Key);
+                bool aboveDeadzone = intentSquared >
+                    SimConfig.TreatStillnessDeadzone * SimConfig.TreatStillnessDeadzone;
+
+                // A kneeling medic is stationary BY RULE, not by measurement:
+                // intent above the deadzone stands them up (the cancel below)
+                // and moves them; intent inside it moves them nowhere at all.
+                // Without the second half, sub-deadzone intent would creep a
+                // "kneeling" player ~0.8m across a 3s channel — moving without
+                // ever triggering the movement cancel. The review caught it
+                // from three directions at once.
+                player.Yaw = input.Yaw;
+                if (player.TreatingTargetId == null || aboveDeadzone)
+                    player.Position = Movement.ApplyMoveIntent(
+                        player.Position, input.MoveX, input.MoveZ, deltaSeconds, _solids,
+                        player.MoveSpeedPct);
+
+                if (aboveDeadzone) _movedIntentThisTick.Add(pair.Key);
 
                 _ackSeq[pair.Key] = input.Seq;
             }

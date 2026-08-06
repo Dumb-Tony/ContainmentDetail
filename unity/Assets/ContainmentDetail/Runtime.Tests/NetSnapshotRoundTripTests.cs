@@ -1,3 +1,4 @@
+using System.Linq;
 using ContainmentDetail.Runtime.Net;
 using NUnit.Framework;
 using Unity.Collections;
@@ -184,6 +185,22 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(decoded.Anomaly.Present, Is.True);
             Assert.That(decoded.Anomaly.Position, Is.EqualTo(new Vector3(-9f, 0f, 9f)));
             Assert.That(decoded.Anomaly.StateKind, Is.EqualTo((byte)2));
+        }
+
+        [Test]
+        public void ConditionSnapCarriesExactlyThreeFieldsAndNoProvenance()
+        {
+            // The wire contract as an assertion, not a comment: adding a
+            // SourceId field plus its SerializeValue line would leak
+            // "graybox-draught:chill-contact" to clients — the identifier
+            // AnomalySnap deliberately withholds — and round-trip symmetry
+            // alone would never notice.
+            var fields = typeof(ConditionSnap).GetFields(
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+            var names = fields.Select(f => f.Name).OrderBy(n => n).ToArray();
+
+            Assert.That(names, Is.EqualTo(new[] { "Kind", "Severity", "Stabilized" }),
+                "ConditionSnap's field set is a privacy contract; a new field needs a design ruling");
         }
 
         [Test]

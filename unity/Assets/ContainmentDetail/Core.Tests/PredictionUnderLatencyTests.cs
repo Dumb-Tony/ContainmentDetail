@@ -34,10 +34,18 @@ namespace ContainmentDetail.Core.Tests
             public readonly Vector3 Position;
             public readonly int AckSeq;
 
-            public SnapshotMessage(Vector3 position, int ackSeq)
+            /// <summary>The speed law and its tick — carried like production
+            /// PlayerSnap/payload, so tick-gated adoption is exercised through
+            /// the same reordering and loss as everything else.</summary>
+            public readonly byte MoveSpeedPct;
+            public readonly int Tick;
+
+            public SnapshotMessage(Vector3 position, int ackSeq, byte moveSpeedPct, int tick)
             {
                 Position = position;
                 AckSeq = ackSeq;
+                MoveSpeedPct = moveSpeedPct;
+                Tick = tick;
             }
         }
 
@@ -93,12 +101,31 @@ namespace ContainmentDetail.Core.Tests
                 _server.Step(Dt);
 
                 _downstream.Send(
-                    new SnapshotMessage(PositionOf(_server, PlayerId), _server.AckFor(PlayerId)),
+                    new SnapshotMessage(
+                        PositionOf(_server, PlayerId),
+                        _server.AckFor(PlayerId),
+                        _server.PlayerFor(PlayerId).MoveSpeedPct,
+                        _server.Tick),
                     _tick);
 
-                // Client: reconcile against whatever came back.
+                // Client: reconcile against whatever came back — position,
+                // ack, AND the speed law, exactly the production seam.
                 foreach (var snapshot in _downstream.Receive(_tick))
-                    Client.ApplySnapshot(snapshot.Position, snapshot.AckSeq);
+                    Client.ApplySnapshot(
+                        snapshot.Position, snapshot.AckSeq, snapshot.MoveSpeedPct, snapshot.Tick);
+            }
+
+            /// <summary>A chill contact, server-side: Serious mobility injury, pct 70.</summary>
+            public void InjureServerPlayer()
+            {
+                var player = _server.PlayerFor(PlayerId);
+                player.Conditions.Add(new ConditionState
+                {
+                    Kind = ConditionKind.MobilityInjury,
+                    Severity = ConditionSeverity.Serious,
+                    SourceId = "test",
+                });
+                HealthSystem.Recompute(player);
             }
 
             public void Run(int ticks, float moveX, float moveZ, float yaw = 0f)
@@ -127,6 +154,30 @@ namespace ContainmentDetail.Core.Tests
 
             Assert.That(rig.Client.LastCorrection, Is.LessThan(1e-3f),
                 "with zero RTT the client should never need correcting");
+        }
+
+        [Test]
+        public void AnInjuryUnderLatencyIsABoundedTransientThenAgreementAgain()
+        {
+            // The speed law travelling the same lossy pipe as everything else
+            // — the seam the review found untested end to end. Six ticks each
+            // way (~400ms RTT), mid-run injury: for one round trip the client
+            // predicts at the old law, then adopts the byte and converges.
+            var rig = new Rig(latencyTicks: 6);
+            rig.Run(60, 0f, 1f);
+            Assert.That(rig.Client.SpeedPct, Is.EqualTo(100), "healthy law adopted");
+
+            rig.InjureServerPlayer();
+            rig.Run(60, 0f, 1f);
+
+            Assert.That(rig.Client.SpeedPct, Is.EqualTo(70),
+                "the injured law never made it through the link");
+            Assert.That(rig.VisibleError, Is.LessThan(0.6f),
+                "the injury transient must stay a nudge even at 400ms RTT");
+
+            rig.Settle();
+            Assert.That(rig.VisibleError, Is.LessThan(0.01f),
+                "after settling, client and server agree under the new law");
         }
 
         [Test]

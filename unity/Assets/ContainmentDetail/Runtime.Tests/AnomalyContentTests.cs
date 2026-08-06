@@ -375,6 +375,32 @@ namespace ContainmentDetail.Runtime.Tests
                 capabilities: @"[ { ""id"": ""hum"", ""availableInStates"": [""aware""],
                     ""rangeMetres"": 3, ""cooldownMs"": 0 } ]"));
             Assert.That(ignored.Capabilities, Is.Empty);
+
+            // A misspelled key is refused, not silently defaulted: "coolDownMs"
+            // would have compiled CooldownTicks 0 and landed a contact every
+            // window instead of every three seconds.
+            var typo = Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(states: state,
+                capabilities: @"[ { ""id"": ""bite"", ""availableInStates"": [""aware""],
+                    ""rangeMetres"": 1, ""coolDownMs"": 3000, ""latencyToleranceMs"": 250,
+                    ""applies"": [ { ""condition"": ""exposure"", ""severity"": ""serious"" } ] } ]")));
+            Assert.That(typo.Message, Does.Contain("coolDownMs"));
+
+            // applies present but the wrong type is a mistake wearing the
+            // ignored set's coat — refused, never skipped.
+            Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(states: state,
+                capabilities: @"[ { ""id"": ""bite"", ""availableInStates"": [""aware""],
+                    ""rangeMetres"": 1, ""latencyToleranceMs"": 250,
+                    ""applies"": { ""condition"": ""exposure"", ""severity"": ""serious"" } } ]")),
+                "a wrong-type applies silently dropped a wound capability");
+
+            // Two entries with one kind would compound INSIDE a single
+            // contact, jumping past the authored severity on first touch.
+            var duplicate = Assert.Throws<ArgumentException>(() => AnomalyContent.Parse(Minimal(states: state,
+                capabilities: @"[ { ""id"": ""bite"", ""availableInStates"": [""aware""],
+                    ""rangeMetres"": 1, ""latencyToleranceMs"": 250, ""compounding"": true,
+                    ""applies"": [ { ""condition"": ""mobility-injury"", ""severity"": ""serious"" },
+                                  { ""condition"": ""mobility-injury"", ""severity"": ""minor"" } ] } ]")));
+            Assert.That(duplicate.Message, Does.Contain("same condition twice"));
         }
 
         [Test]
