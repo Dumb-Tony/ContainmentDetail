@@ -40,6 +40,26 @@ namespace ContainmentDetail.Runtime
             _host.Yaw = _yaw;
 
             if (Input.GetKeyDown(KeyCode.E)) _host.Interact();
+            if (Input.GetKeyDown(KeyCode.R)) _host.RetrieveNearest();
+            if (Input.GetKeyDown(KeyCode.T)) _host.ToggleDoor();
+            if (Input.GetKeyDown(KeyCode.G)) _host.ToggleCircuit();
+            if (Input.GetKeyDown(KeyCode.H)) _host.TreatSelf();
+            if (Input.GetKeyDown(KeyCode.X)) _host.Extract();
+
+            // Number keys deploy by inventory position, matching the HUD's
+            // numbered list. The simulation still refuses anything that is
+            // not deployable or not actually carried.
+            for (int slot = 0; slot < 6; slot++)
+                if (Input.GetKeyDown(KeyCode.Alpha1 + slot))
+                    DeploySlot(slot);
+        }
+
+        void DeploySlot(int slot)
+        {
+            var snapshot = _host.World.Snapshot();
+            if (!snapshot.Inventories.TryGetValue(WorldHost.LocalPlayerId, out var items)) return;
+            if (slot >= items.Count) return;
+            _host.Deploy(items[slot]);
         }
     }
 }

@@ -120,6 +120,30 @@ namespace ContainmentDetail.Runtime
             return result;
         }
 
+        /// <summary>Toggles the nearest door in reach. The world checks reach and power.</summary>
+        public InteractResult ToggleDoor()
+        {
+            var result = World.ToggleNearestDoor(LocalPlayerId);
+            if (!result.Ok) Debug.Log($"[world] door refused: {result.Reason}");
+            return result;
+        }
+
+        /// <summary>Toggles the nearest circuit switch in reach.</summary>
+        public InteractResult ToggleCircuit()
+        {
+            var result = World.ToggleNearestCircuit(LocalPlayerId);
+            if (!result.Ok) Debug.Log($"[world] switch refused: {result.Reason}");
+            return result;
+        }
+
+        /// <summary>Starts the three-second self-treat kneel (GDD 11.6's solo adaptation).</summary>
+        public InteractResult TreatSelf()
+        {
+            var result = World.BeginTreat(LocalPlayerId, LocalPlayerId);
+            if (!result.Ok) Debug.Log($"[world] treat refused: {result.Reason}");
+            return result;
+        }
+
         /// <summary>
         /// Loads an anomaly from content JSON through the same refusing parser
         /// the networked host uses, so the editor graybox and the screenshot

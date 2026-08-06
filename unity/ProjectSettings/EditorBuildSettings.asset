@@ -4,6 +4,12 @@
 EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
-  m_Scenes: []
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Scenes/Graybox.unity
+    guid: 7a1c90fdd24a8b542a1f3c6b9e02d477
+  - enabled: 1
+    path: Assets/Scenes/NetPeer.unity
+    guid: 34cc1a55fda86314eb4d72c564f00b9c
   m_configObjects:
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}

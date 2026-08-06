@@ -42,7 +42,18 @@ Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
 "/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
 ```
 
-Current: **132 EditMode** (~1s) and **73 PlayMode** (~35s).
+Current: **132 EditMode** (~1s) and **74 PlayMode** (~35s).
+
+## Playing it
+
+Open **`Assets/Scenes/Graybox.unity`** and press Play. The scene is one
+bootstrap object; the arena, world, content (equipment roster and the
+graybox-draught, loaded through the real refusing parsers) and camera are all
+built on Play from simulation state, so the scene can never drift from what
+Core runs. Controls are on the in-game HUD: WASD move, E grab/release, 1–6
+deploy by inventory slot, R retrieve, T door, G switch, H treat self,
+X extract. Regenerate the scene any time via
+**Containment Detail → Create Graybox Scene**.
 
 In the editor: **Window > General > Test Runner**.
 

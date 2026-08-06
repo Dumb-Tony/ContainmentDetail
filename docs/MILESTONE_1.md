@@ -54,7 +54,10 @@ agreeing across the wire is the criterion demonstrated end to end.
 
 ## Milestone goals not started
 
-- **First-person movement.** Everything is still the top-down graybox binder.
+- **First-person movement.** Everything is still the angled-overhead graybox
+  camera — but the graybox is now playable in the editor: open
+  `Assets/Scenes/Graybox.unity` and press Play for the full verb set with an
+  on-screen HUD.
 - ~~Doors and power~~ — done: one door on one circuit, obstacle collision in Movement (axis-separated, prediction-parity tested), power gating, toggles over RPCs.
 - ~~Simple injury (GDD 9.3)~~ — done: the full 9.3 condition taxonomy as
   data; chill-contact as an authored capability (8-tick dwell window, 90-tick
