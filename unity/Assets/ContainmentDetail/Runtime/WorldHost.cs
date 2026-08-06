@@ -162,6 +162,9 @@ namespace ContainmentDetail.Runtime
         public void LoadAnomaly(string contentJson) =>
             World.LoadAnomaly(Content.AnomalyContent.Parse(contentJson));
 
+        /// <summary>The view transform for an entity, or null. Presentation-side lookups only.</summary>
+        public Transform ViewFor(string id) => _views?.Find(id);
+
         void SyncViews()
         {
             var snapshot = World.Snapshot();

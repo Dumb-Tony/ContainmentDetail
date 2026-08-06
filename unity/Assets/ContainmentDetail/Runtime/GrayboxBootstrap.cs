@@ -19,13 +19,15 @@ namespace ContainmentDetail.Runtime
     public sealed class GrayboxBootstrap : MonoBehaviour
     {
         WorldHost _host;
+        FirstPersonInputSource _input;
+        Camera _overheadCamera;
+        Camera _firstPersonCamera;
         string _contentNote;
 
         void Awake()
         {
             // The playable scene runs the incident site, not the fixture.
             GrayboxEnvironment.BuildShell(Maps.PlantRoom);
-            GrayboxEnvironment.BuildCamera(new GameObject("CameraRig"));
 
             // The host lives on an inactive child just long enough to be
             // told which map to seed — Awake fires on activation, and the
@@ -35,8 +37,43 @@ namespace ContainmentDetail.Runtime
             hostObject.SetActive(false);
             _host = hostObject.AddComponent<WorldHost>();
             _host.MapId = Maps.PlantRoom.Id;
-            hostObject.AddComponent<LocalInputSource>();
+            _input = hostObject.AddComponent<FirstPersonInputSource>();
             hostObject.SetActive(true);
+
+            // Two eyes, one world: the first-person rig is the game; the
+            // overhead camera is the map table, one Tab away. Only one is
+            // ever enabled, so Camera.main stays unambiguous.
+            _overheadCamera = GrayboxEnvironment.BuildCamera(new GameObject("CameraRig"));
+            _overheadCamera.enabled = false;
+
+            var eye = new GameObject("FirstPersonCamera") { tag = "MainCamera" };
+            _firstPersonCamera = eye.AddComponent<Camera>();
+            _firstPersonCamera.clearFlags = CameraClearFlags.SolidColor;
+            _firstPersonCamera.backgroundColor = new Color(0.055f, 0.067f, 0.075f);
+            _firstPersonCamera.fieldOfView = 70f;
+            _firstPersonCamera.nearClipPlane = 0.05f;
+            _firstPersonCamera.farClipPlane = 200f;
+            eye.AddComponent<FirstPersonCameraRig>().Bind(_host, _input);
+        }
+
+        void Update()
+        {
+            if (Input.GetKeyDown(KeyCode.Tab))
+            {
+                bool firstPerson = !_firstPersonCamera.enabled;
+                _firstPersonCamera.enabled = firstPerson;
+                _overheadCamera.enabled = !firstPerson;
+            }
+
+            // In first person you are the camera, not the capsule — but the
+            // overhead view still needs the body drawn. The binder recreates
+            // views as needed, so this is re-asserted every frame.
+            var view = _host.ViewFor(WorldHost.LocalPlayerId);
+            if (view != null)
+            {
+                var renderer = view.GetComponent<MeshRenderer>();
+                if (renderer != null) renderer.enabled = !_firstPersonCamera.enabled;
+            }
         }
 
         void Start()
@@ -84,7 +121,8 @@ namespace ContainmentDetail.Runtime
             var builder = new System.Text.StringBuilder(512);
 
             builder.AppendLine("CONTAINMENT DETAIL — graybox");
-            builder.AppendLine("WASD move   E grab/release crate   1-6 deploy item   R retrieve");
+            builder.AppendLine("Mouse look (click to capture, Esc to release)   WASD move   Tab overhead map");
+            builder.AppendLine("E grab/release crate   1-6 deploy item   R retrieve");
             builder.AppendLine("T door   G switch   H treat self   X extract (in the green zone)");
             builder.AppendLine();
 
@@ -127,6 +165,12 @@ namespace ContainmentDetail.Runtime
             builder.AppendLine(_contentNote ?? string.Empty);
 
             GUI.Label(new Rect(12f, 10f, 560f, 460f), builder.ToString());
+
+            // A crosshair only while the eye is first-person: proximity
+            // verbs need to know where your body is, and the dot is where
+            // your attention is.
+            if (_firstPersonCamera != null && _firstPersonCamera.enabled)
+                GUI.Label(new Rect(Screen.width / 2f - 4f, Screen.height / 2f - 8f, 12f, 16f), "·");
         }
     }
 }

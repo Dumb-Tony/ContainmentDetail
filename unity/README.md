@@ -42,7 +42,7 @@ Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
 "/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
 ```
 
-Current: **156 EditMode** (~2s) and **74 PlayMode** (~35s).
+Current: **156 EditMode** (~2s) and **81 PlayMode** (~35s).
 
 ## Playing it
 
@@ -53,10 +53,13 @@ real refusing parsers) and camera are all built on Play from simulation
 state, so the scene can never drift from what Core runs. You spawn on the
 loading dock; the stairwell in the south-west is the only unpowered way into
 the service corridor, the generator switch in the LP room powers both doors,
-and the draught is latent in the plant room's cold corner. Controls are on
-the in-game HUD: WASD move, E grab/release, 1–6 deploy by inventory slot,
-R retrieve, T door, G switch, H treat self, X extract. Regenerate the scene
-any time via **Containment Detail → Create Graybox Scene**.
+and the draught is latent in the plant room's cold corner. It plays in
+first person: click to capture the mouse, look around, WASD moves relative
+to where you face; Tab flips to the overhead map view, Esc releases the
+cursor. Other controls are on the in-game HUD: E grab/release, 1–6 deploy
+by inventory slot, R retrieve, T door, G switch, H treat self, X extract.
+Regenerate the scene any time via
+**Containment Detail → Create Graybox Scene**.
 
 In the editor: **Window > General > Test Runner**.
 

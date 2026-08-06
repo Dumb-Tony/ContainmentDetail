@@ -25,6 +25,8 @@ namespace ContainmentDetail.Runtime.Tests
             if (arena != null) Object.DestroyImmediate(arena);
             var rig = GameObject.Find("CameraRig");
             if (rig != null) Object.DestroyImmediate(rig);
+            var eye = GameObject.Find("FirstPersonCamera");
+            if (eye != null) Object.DestroyImmediate(eye);
             ItemCatalog.ResetToBuiltIns();
         }
 
@@ -43,7 +45,9 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(host.World, Is.Not.Null);
             Assert.That(host.World.Map.Id, Is.EqualTo("plant-room-b1"),
                 "the playable scene runs the incident site, not the fixture");
-            Assert.That(_bootstrapObject.GetComponentInChildren<LocalInputSource>(), Is.Not.Null);
+            Assert.That(_bootstrapObject.GetComponentInChildren<FirstPersonInputSource>(), Is.Not.Null);
+            Assert.That(Object.FindAnyObjectByType<FirstPersonCameraRig>(), Is.Not.Null,
+                "the first-person eye must exist");
 
             Assert.That(host.World.Anomaly, Is.Not.Null,
                 "the graybox-draught must load through the real content path");
