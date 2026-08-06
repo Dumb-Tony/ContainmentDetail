@@ -11,5 +11,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/NetPeer.unity
     guid: 34cc1a55fda86314eb4d72c564f00b9c
+  - enabled: 1
+    path: Assets/Scenes/GrayboxCoop.unity
+    guid: 27dffd6174901e0429a39b9d0d9cd279
   m_configObjects:
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}

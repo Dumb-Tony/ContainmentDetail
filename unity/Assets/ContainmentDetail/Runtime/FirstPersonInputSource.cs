@@ -14,12 +14,11 @@ namespace ContainmentDetail.Runtime
     /// server-side, exactly as before. Aim-based interaction is a later
     /// slice; nearest-in-reach plays honestly in first person.
     /// </summary>
-    [RequireComponent(typeof(WorldHost))]
     public sealed class FirstPersonInputSource : MonoBehaviour
     {
         [SerializeField] float mouseSensitivity = 2.5f;
 
-        WorldHost _host;
+        ILocalOperative _host;
         float _yaw;
         float _pitch;
 
@@ -29,10 +28,19 @@ namespace ContainmentDetail.Runtime
         /// <summary>Body yaw in radians — the same number the simulation sees.</summary>
         public float Yaw => _yaw;
 
-        void Awake() => _host = GetComponent<WorldHost>();
+        /// <summary>Which host carries the intent. Either transport; the keys cannot tell.</summary>
+        public void Bind(ILocalOperative host) => _host = host;
+
+        void Awake()
+        {
+            // The single-process scene co-locates host and input on one
+            // object; the networked scene binds explicitly.
+            if (_host == null) _host = GetComponent<WorldHost>();
+        }
 
         void Update()
         {
+            if (_host == null) return;
             // The cursor belongs to the game while playing; Escape hands it
             // back, a click reclaims it.
             if (Input.GetMouseButtonDown(0) && Cursor.lockState != CursorLockMode.Locked)
@@ -86,8 +94,7 @@ namespace ContainmentDetail.Runtime
 
         void DeploySlot(int slot)
         {
-            var snapshot = _host.World.Snapshot();
-            if (!snapshot.Inventories.TryGetValue(WorldHost.LocalPlayerId, out var items)) return;
+            var items = _host.CarriedItems;
             if (slot >= items.Count) return;
             _host.Deploy(items[slot]);
         }

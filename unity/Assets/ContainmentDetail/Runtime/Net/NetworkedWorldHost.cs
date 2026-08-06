@@ -22,7 +22,7 @@ namespace ContainmentDetail.Runtime.Net
     /// costs this project little. See docs/NETCODE.md.
     /// </summary>
     [RequireComponent(typeof(NetworkObject))]
-    public sealed class NetworkedWorldHost : NetworkBehaviour
+    public sealed class NetworkedWorldHost : NetworkBehaviour, ILocalOperative
     {
         [Header("Presentation")]
         [SerializeField] Transform viewRoot;
@@ -36,6 +36,17 @@ namespace ContainmentDetail.Runtime.Net
         {
             get => mapId;
             set => mapId = value;
+        }
+
+        [Tooltip("Items the server grants each operative on join, until loadout selection exists.")]
+        [SerializeField]
+        string[] startingKit = { ItemCatalog.MotionSensor, ItemCatalog.RemoteCamera };
+
+        /// <summary>Server-authored join kit; settable only before spawn.</summary>
+        public string[] StartingKit
+        {
+            get => startingKit;
+            set => startingKit = value;
         }
 
         /// <summary>
@@ -146,11 +157,10 @@ namespace ContainmentDetail.Runtime.Net
 
             _world.AddPlayer(id, id);
 
-            // A fixed starting kit until loadout selection exists (GDD phase B).
+            // The starting kit until loadout selection exists (GDD phase B).
             // Granted server-side on join — the client is never asked what it
             // owns, for the same reason it is never asked where it is.
-            _world.GiveItem(id, ItemCatalog.MotionSensor);
-            _world.GiveItem(id, ItemCatalog.RemoteCamera);
+            foreach (var item in startingKit) _world.GiveItem(id, item);
         }
 
         void RemovePlayer(ulong clientId) => _world?.RemovePlayer(PlayerIdFor(clientId));
@@ -495,6 +505,43 @@ namespace ContainmentDetail.Runtime.Net
 
         /// <summary>Requests treating the nearest hurt teammate. Resolved server-side.</summary>
         public void RequestTreatNearest() => TreatNearestRpc();
+
+        /* ---------------------------------------------------------------- *
+         * ILocalOperative — the same seam the single-process host offers,
+         * answered from prediction and snapshots instead of an owned world.
+         * ---------------------------------------------------------------- */
+
+        void ILocalOperative.Interact() => RequestInteract();
+        void ILocalOperative.Deploy(string itemId) => RequestDeploy(itemId);
+        void ILocalOperative.RetrieveNearest() => RequestRetrieveNearest();
+        void ILocalOperative.ToggleDoor() => RequestToggleDoor();
+        void ILocalOperative.ToggleCircuit() => RequestToggleCircuit();
+        void ILocalOperative.TreatSelf() => RequestTreatSelf();
+        void ILocalOperative.Extract() => RequestExtract();
+
+        public IReadOnlyList<string> CarriedItems => LocalInventory;
+
+        /// <summary>The view transform for an entity, or null. Presentation-side lookups only.</summary>
+        public Transform ViewFor(string id) => _views?.Find(id);
+
+        public bool TryGetLocalBody(out Vector3 position, out bool downed)
+        {
+            // The eye rides prediction — the position the player's own
+            // inputs have already reached — never the last snapshot, which
+            // is a round trip behind.
+            if (_prediction == null || !_predictionSeeded ||
+                _extractedPlayers.Contains(LocalPlayerId ?? string.Empty))
+            {
+                position = default;
+                downed = false;
+                return false;
+            }
+
+            var predicted = _prediction.Predicted;
+            position = new Vector3(predicted.X, predicted.Y, predicted.Z);
+            downed = LocalDowned;
+            return true;
+        }
 
         /* ---------------------------------------------------------------- *
          * RPCs — the trust boundary

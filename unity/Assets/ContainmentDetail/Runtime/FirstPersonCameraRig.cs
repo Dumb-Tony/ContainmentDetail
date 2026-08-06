@@ -16,10 +16,10 @@ namespace ContainmentDetail.Runtime
         const float EyeHeight = 1.6f;
         const float DownedEyeHeight = 0.35f;
 
-        WorldHost _host;
+        ILocalOperative _host;
         FirstPersonInputSource _input;
 
-        public void Bind(WorldHost host, FirstPersonInputSource input)
+        public void Bind(ILocalOperative host, FirstPersonInputSource input)
         {
             _host = host;
             _input = input;
@@ -27,16 +27,14 @@ namespace ContainmentDetail.Runtime
 
         void LateUpdate()
         {
-            if (_host == null || _host.World == null || _input == null) return;
-
-            var player = _host.World.PlayerFor(WorldHost.LocalPlayerId);
-            if (player == null) return;
+            if (_host == null || _input == null) return;
+            if (!_host.TryGetLocalBody(out var body, out bool downed)) return;
 
             // Downed drops the eye to the floor — the state should be felt
             // before it is read off a HUD line.
-            float eye = player.LifeState == PlayerLifeState.Downed ? DownedEyeHeight : EyeHeight;
+            float eye = downed ? DownedEyeHeight : EyeHeight;
 
-            transform.position = new Vector3(player.Position.X, eye, player.Position.Z);
+            transform.position = new Vector3(body.x, eye, body.z);
             transform.rotation = Quaternion.Euler(
                 _input.PitchDegrees, _input.Yaw * Mathf.Rad2Deg, 0f);
         }

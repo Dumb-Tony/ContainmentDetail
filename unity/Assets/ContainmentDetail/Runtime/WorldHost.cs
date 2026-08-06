@@ -17,7 +17,7 @@ namespace ContainmentDetail.Runtime
     /// deciding *when* to tick and *who* may send input; the ownership rule
     /// below does not change.
     /// </summary>
-    public sealed class WorldHost : MonoBehaviour
+    public sealed class WorldHost : MonoBehaviour, ILocalOperative
     {
         public const string LocalPlayerId = "local";
 
@@ -164,6 +164,41 @@ namespace ContainmentDetail.Runtime
 
         /// <summary>The view transform for an entity, or null. Presentation-side lookups only.</summary>
         public Transform ViewFor(string id) => _views?.Find(id);
+
+        /* ---------------------------------------------------------------- *
+         * ILocalOperative — the seam first-person presentation stands on
+         * ---------------------------------------------------------------- */
+
+        void ILocalOperative.Interact() => Interact();
+        void ILocalOperative.Deploy(string itemId) => Deploy(itemId);
+        void ILocalOperative.RetrieveNearest() => RetrieveNearest();
+        void ILocalOperative.ToggleDoor() => ToggleDoor();
+        void ILocalOperative.ToggleCircuit() => ToggleCircuit();
+        void ILocalOperative.TreatSelf() => TreatSelf();
+        void ILocalOperative.Extract() => Extract();
+
+        static readonly IReadOnlyList<string> NoItems = new List<string>();
+
+        public IReadOnlyList<string> CarriedItems =>
+            World != null &&
+            World.Snapshot().Inventories.TryGetValue(LocalPlayerId, out var items)
+                ? items
+                : NoItems;
+
+        public bool TryGetLocalBody(out Vector3 position, out bool downed)
+        {
+            var player = World?.PlayerFor(LocalPlayerId);
+            if (player == null)
+            {
+                position = default;
+                downed = false;
+                return false;
+            }
+
+            position = player.Position.ToUnity();
+            downed = player.LifeState == PlayerLifeState.Downed;
+            return true;
+        }
 
         void SyncViews()
         {

@@ -42,7 +42,7 @@ Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
 "/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
 ```
 
-Current: **156 EditMode** (~2s) and **89 PlayMode** (~35s).
+Current: **156 EditMode** (~2s) and **90 PlayMode** (~35s).
 
 ## Playing it
 
@@ -60,6 +60,16 @@ cursor. Other controls are on the in-game HUD: E grab/release, 1–6 deploy
 by inventory slot, R retrieve, T door, G switch, H treat self, X extract.
 Regenerate the scene any time via
 **Containment Detail → Create Graybox Scene**.
+
+### Co-op
+
+**Containment Detail → Create Co-op Graybox Scene** writes
+`Assets/Scenes/GrayboxCoop.unity`: the same plant room over the real netcode.
+Open it, press Play, click **Host**; a second editor or build opens the same
+scene and clicks **Join** (address defaults to 127.0.0.1). The first-person
+rig, verbs and tablet bind to the networked host through the same seams the
+single-player scene uses — the eye rides client prediction, the tablet reads
+replicated snapshots through the same formatter.
 
 In the editor: **Window > General > Test Runner**.
 
