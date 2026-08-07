@@ -82,17 +82,24 @@ agreeing across the wire is the criterion demonstrated end to end.
   The world keeps ticking while you read — someone should be watching the
   corridor.
 
-**Every Milestone 1 goal now has a running implementation.** What remains
-before calling the milestone closed is polish and the second-player pass in
-the playable scene (the networked host is proven by tests and the
-two-process harness, but the graybox scene itself is single-player).
+**Every Milestone 1 goal now has a running implementation**, including the
+second-player pass: `GrayboxCoop.unity` runs the plant room over the real
+netcode with a Host/Join menu, the first-person rig and tablet bound through
+the same seams the single-player scene uses, session death handing the menu
+back, and the in-scene host's cross-peer identity committed into the asset.
+What remains before calling the milestone closed is polish and an automated
+client-join test (the join path is manual-only today — NGO allows one
+`NetworkManager` per process, and neither the two-process harness nor NGO's
+multi-instance helpers are wired into this scene's bootstrap yet; the gap is
+stated in [`../unity/README.md`](../unity/README.md)).
 
 ## Test totals
 
-156 EditMode + 74 PlayMode = **230 tests**, all headless, all green. Every
+156 EditMode + 93 PlayMode = **249 tests**, all headless, all green. Every
 substantive slice — the anomaly, the injury system, downed/rescue and the
-map — has been through a 20+-agent adversarial review (14, 13 and 11
-confirmed findings respectively, latent Core bugs among them); every
-confirmed finding is fixed and pinned by a test. Carry encumbrance (GDD
-9.2) is closed: a crate carrier moves at 75%, min-combined with the injury
-law through the same replicated speed byte.
+map, first-person + tablet, and the co-op front door — has been through a
+20+-agent adversarial review (14, 13, 11, 6 and 14 confirmed findings
+respectively, latent Core bugs among them); every confirmed finding is fixed
+and pinned by a test. Carry encumbrance (GDD 9.2) is closed: a crate carrier
+moves at 75%, min-combined with the injury law through the same replicated
+speed byte.

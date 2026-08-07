@@ -24,6 +24,7 @@ namespace ContainmentDetail.Runtime
         Camera _overheadCamera;
         Camera _firstPersonCamera;
         string _contentNote;
+        bool _extractedHandoff;
 
         void Awake()
         {
@@ -61,7 +62,19 @@ namespace ContainmentDetail.Runtime
 
         void Update()
         {
-            if (Input.GetKeyDown(KeyCode.Tab))
+            // Extraction removes the body; the first-person eye would freeze
+            // mid-frame with the cursor captured. Hand over the map table —
+            // same rule as the networked front door.
+            if (!_extractedHandoff && _host != null && _host.World != null &&
+                _host.World.PlayerFor(WorldHost.LocalPlayerId) == null)
+            {
+                _extractedHandoff = true;
+                _firstPersonCamera.enabled = false;
+                _overheadCamera.enabled = true;
+                Cursor.lockState = CursorLockMode.None;
+            }
+
+            if (!_extractedHandoff && Input.GetKeyDown(KeyCode.Tab))
             {
                 bool firstPerson = !_firstPersonCamera.enabled;
                 _firstPersonCamera.enabled = firstPerson;

@@ -110,6 +110,27 @@ namespace ContainmentDetail.Runtime.Net
 
         public override void OnNetworkSpawn()
         {
+            // A respawn is a new session: an in-scene object survives
+            // NetworkManager.Shutdown despawned-but-alive, so everything
+            // learned from the last session must be forgotten here or a
+            // re-host would start from a ghost of the old one — a stale
+            // refusal gate, an extracted-list entry that isn't true yet,
+            // a seeded prediction pointing at the old world.
+            _sessionMap = null;
+            SessionMapId = null;
+            _sessionRefused = false;
+            _predictionSeeded = false;
+            LastAppliedTick = -1;
+            MissionComplete = false;
+            LocalMoveSpeedPct = 100;
+            LocalHazardProximity = 0;
+            LocalDowned = false;
+            LastAnomaly = default;
+            _extractedPlayers.Clear();
+            _observations.Clear();
+            _localInventory.Clear();
+            _localConditions.Clear();
+
             if (viewRoot == null)
             {
                 var root = new GameObject("Views");
@@ -519,6 +540,15 @@ namespace ContainmentDetail.Runtime.Net
         void ILocalOperative.TreatSelf() => RequestTreatSelf();
         void ILocalOperative.Extract() => RequestExtract();
 
+        // Freshness contract, stated because it DIVERGES from the
+        // single-process host: WorldHost re-indexes carried items the
+        // instant a deploy lands, while this list is rewritten only when a
+        // snapshot applies — up to one broadcast interval stale (plus RTT
+        // on a joiner). Two slot presses inside that window can therefore
+        // resolve to the item that WAS in the slot. The server still
+        // validates carried-and-deployable, so the worst case is deploying
+        // what the tablet showed a heartbeat ago, never an item you don't
+        // hold. That is the same bargain every snapshot consumer makes.
         public IReadOnlyList<string> CarriedItems => LocalInventory;
 
         /// <summary>The view transform for an entity, or null. Presentation-side lookups only.</summary>

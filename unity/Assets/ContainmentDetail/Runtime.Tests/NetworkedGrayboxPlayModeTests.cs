@@ -6,15 +6,27 @@ using NUnit.Framework;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
 namespace ContainmentDetail.Runtime.Tests
 {
     /// <summary>
-    /// The co-op scene's promise, host-mode: press Host and the plant room
+    /// The co-op scene's promises, host-mode: press Host and the plant room
     /// session comes up with the first-person seams bound to the networked
     /// host — the same components the single-process scene uses, fed by
-    /// prediction and snapshots instead of an owned world.
+    /// prediction and snapshots instead of an owned world. The committed
+    /// scene asset is loaded and spawned through NGO's real in-scene sweep,
+    /// and session death hands the menu back.
+    ///
+    /// KNOWN GAP, stated rather than papered over: the client JOIN path —
+    /// StartClientSession, the bind against a host object synchronized from
+    /// a remote server, the rig on a peer whose ServerWorld is null — is NOT
+    /// covered here. NGO allows one NetworkManager per process, so an
+    /// automated join needs either the two-process harness (HeadlessPeer
+    /// drives the wire protocol but not this bootstrap) or NGO's
+    /// multi-instance test helpers. Until one of those is wired up, joining
+    /// is exercised by hand: a second editor or build clicks Join.
     /// </summary>
     [TestFixture]
     public class NetworkedGrayboxPlayModeTests
@@ -30,9 +42,13 @@ namespace ContainmentDetail.Runtime.Tests
                 NetworkManager.Singleton.Shutdown();
             yield return null;
 
+            var coopScene = SceneManager.GetSceneByName("GrayboxCoop");
+            if (coopScene.IsValid() && coopScene.isLoaded)
+                yield return SceneManager.UnloadSceneAsync(coopScene);
+
             foreach (var name in new[]
                 { "CoopGraybox", "NetworkedWorldHost", "NetworkManager",
-                  "GrayboxArena", "CameraRig", "FirstPersonCamera" })
+                  "GrayboxArena", "CameraRig", "FirstPersonCamera", "TabletProbe" })
             {
                 var stray = GameObject.Find(name);
                 if (stray != null) Object.DestroyImmediate(stray);
@@ -40,8 +56,7 @@ namespace ContainmentDetail.Runtime.Tests
             ItemCatalog.ResetToBuiltIns();
         }
 
-        [UnityTest]
-        public IEnumerator HostingBringsUpThePlantRoomSessionWithTheSeamsBound()
+        void BuildHostSession(out NetworkedWorldHost host, out NetworkedGrayboxBootstrap bootstrap)
         {
             _managerObject = new GameObject("NetworkManager");
             var manager = _managerObject.AddComponent<NetworkManager>();
@@ -54,7 +69,7 @@ namespace ContainmentDetail.Runtime.Tests
 
             _hostObject = new GameObject("NetworkedWorldHost");
             _hostObject.AddComponent<NetworkObject>();
-            var host = _hostObject.AddComponent<NetworkedWorldHost>();
+            host = _hostObject.AddComponent<NetworkedWorldHost>();
             host.ServerMapId = "plant-room-b1";
             host.StartingKit = new[]
             {
@@ -63,10 +78,20 @@ namespace ContainmentDetail.Runtime.Tests
             };
 
             _bootstrapObject = new GameObject("CoopGraybox");
-            var bootstrap = _bootstrapObject.AddComponent<NetworkedGrayboxBootstrap>();
+            bootstrap = _bootstrapObject.AddComponent<NetworkedGrayboxBootstrap>();
             bootstrap.BindHost(host);
+        }
+
+        [UnityTest]
+        public IEnumerator HostingBringsUpThePlantRoomSessionWithTheSeamsBound()
+        {
+            BuildHostSession(out var host, out var bootstrap);
             yield return null;
 
+            // Manual Spawn because this host is runtime-created and NGO's
+            // in-scene sweep only spawns scene-file objects — the committed
+            // asset's sweep path is pinned by
+            // TheCommittedSceneSpawnsItsHostThroughTheInSceneSweep below.
             bootstrap.StartHostSession();
             _hostObject.GetComponent<NetworkObject>().Spawn();
             yield return null;
@@ -83,8 +108,7 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(player.Inventory.Contains(ItemCatalog.ThermalImager), Is.True,
                 "the configured kit must be granted");
 
-            // The seams: the eye follows prediction, so after a few ticks the
-            // rig must be standing at the dock, not the origin.
+            // Wait for the seams: prediction seeded, rig standing at the dock.
             float deadline = Time.realtimeSinceStartup + 5f;
             var rig = Object.FindAnyObjectByType<FirstPersonCameraRig>();
             Assert.That(rig, Is.Not.Null);
@@ -92,10 +116,176 @@ namespace ContainmentDetail.Runtime.Tests
                    Mathf.Abs(rig.transform.position.x - 7.5f) > 0.5f)
                 yield return null;
             Assert.That(rig.transform.position.x, Is.EqualTo(7.5f).Within(0.5f),
-                "the first-person eye must stand where prediction stands");
+                "prediction must seed and the rig must reach the dock before the walk " +
+                "— an unseeded Predicted reads (0,0,0) and would fake the loop below");
 
-            Assert.That(_bootstrapObject.GetComponent<NetworkedTabletOverlay>(), Is.Not.Null,
-                "the networked tablet must be carried");
+            // "The eye rides prediction" is only distinguishable from "the
+            // eye reached the spawn constant" if the body MOVES. Disable the
+            // input source (an unlocked cursor makes it zero the intent
+            // every frame) and drive the host's intent north across the
+            // dock: two clear metres, then stop and let the eye settle.
+            _bootstrapObject.GetComponent<FirstPersonInputSource>().enabled = false;
+            host.MoveIntent = new Vector2(0f, 1f);
+
+            deadline = Time.realtimeSinceStartup + 8f;
+            while (Time.realtimeSinceStartup < deadline &&
+                   host.Prediction.Predicted.Z < -5.5f)
+                yield return null;
+            Assert.That(host.Prediction.Predicted.Z, Is.GreaterThanOrEqualTo(-5.5f),
+                "driven intent must walk the predicted body two metres north of the dock");
+
+            host.MoveIntent = Vector2.zero;
+            yield return null;
+            yield return null;
+            yield return null;
+
+            var predicted = host.Prediction.Predicted;
+            Assert.That(rig.transform.position.x, Is.EqualTo(predicted.X).Within(1e-3f),
+                "the settled eye must stand exactly where prediction stands, not at any constant");
+            Assert.That(rig.transform.position.z, Is.EqualTo(predicted.Z).Within(1e-3f),
+                "the settled eye must stand exactly where prediction stands, not at any constant");
+            Assert.That(rig.transform.position.y, Is.EqualTo(1.6f).Within(1e-3f),
+                "a standing operative's eye is at head height");
+
+            // You are the camera, not the capsule: the networked path
+            // re-implements the hidden-local-capsule rule, so it gets the
+            // same pin the single-process path has.
+            var view = host.ViewFor(host.LocalPlayerId);
+            Assert.That(view, Is.Not.Null, "snapshots must have built the local view");
+            Assert.That(view.GetComponent<MeshRenderer>().enabled, Is.False,
+                "in first person the local capsule must be hidden");
+
+            // The networked tablet renders replicated state through the
+            // welded formatter — the exact text a raised tablet draws.
+            var tablet = _bootstrapObject.GetComponent<NetworkedTabletOverlay>();
+            Assert.That(tablet, Is.Not.Null, "the networked tablet must be carried");
+            string text = tablet.RenderText();
+            Assert.That(text, Does.Contain("plant-room-b1"),
+                "the tablet names the session map");
+            Assert.That(text, Does.Contain("EVIDENCE"),
+                "the tablet carries the evidence scaffold");
+            Assert.That(text, Does.Contain("speed 100%"),
+                "the tablet reads the local operative's replicated speed");
+        }
+
+        [UnityTest]
+        public IEnumerator SessionDeathUnbindsAndReturnsTheMenu()
+        {
+            BuildHostSession(out var host, out var bootstrap);
+            yield return null;
+
+            bootstrap.StartHostSession();
+            _hostObject.GetComponent<NetworkObject>().Spawn();
+
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && !bootstrap.SessionBound)
+                yield return null;
+            Assert.That(bootstrap.SessionBound, Is.True, "hosting must bind the seams");
+
+            // The host dies. The binding must die with it — a seam bound to
+            // a despawned host is a HUD that says "joined" over a corpse.
+            // (Shutdown DESTROYS this runtime-spawned host; the re-host
+            // proof lives in the committed-scene test below, whose in-scene
+            // host is the kind that survives.)
+            NetworkManager.Singleton.Shutdown();
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && bootstrap.SessionBound)
+                yield return null;
+            Assert.That(bootstrap.SessionBound, Is.False,
+                "session death must unbind the presentation and hand back the menu");
+            Assert.That(Cursor.lockState, Is.EqualTo(CursorLockMode.None),
+                "the menu needs the cursor back");
+        }
+
+        [UnityTest]
+        public IEnumerator TheCommittedSceneSpawnsItsHostThroughTheInSceneSweep()
+        {
+            // The committed asset, not a hand-built stand-in: load
+            // GrayboxCoop.unity and start hosting with NO manual Spawn call.
+            // NGO's ServerSpawnSceneObjectsOnStartSweep must find and spawn
+            // the in-scene host, which it keys by the serialized
+            // GlobalObjectIdHash — a zero there is a null identity no joining
+            // peer can match, so the asset must never ship one.
+            yield return SceneManager.LoadSceneAsync("GrayboxCoop", LoadSceneMode.Additive);
+
+            var host = Object.FindAnyObjectByType<NetworkedWorldHost>();
+            Assert.That(host, Is.Not.Null, "the committed scene must carry the in-scene host");
+            var networkObject = host.GetComponent<NetworkObject>();
+
+            var hashField = typeof(NetworkObject).GetField("GlobalObjectIdHash",
+                System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic);
+            uint hash = (uint)hashField.GetValue(networkObject);
+            Assert.That(hash, Is.Not.Zero,
+                "the committed scene must serialize a real cross-peer identity " +
+                "for its in-scene NetworkObject — 0 soft-sync fails every real join");
+
+            var bootstrap = Object.FindAnyObjectByType<NetworkedGrayboxBootstrap>();
+            Assert.That(bootstrap, Is.Not.Null);
+            bootstrap.StartHostSession();
+
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && !networkObject.IsSpawned)
+                yield return null;
+            Assert.That(networkObject.IsSpawned, Is.True,
+                "StartHost's in-scene sweep must spawn the committed host — no manual Spawn");
+            Assert.That(host.SessionMapId, Is.EqualTo("plant-room-b1"),
+                "the committed scene hosts the incident site");
+
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && !bootstrap.SessionBound)
+                yield return null;
+            Assert.That(bootstrap.SessionBound, Is.True,
+                "the committed scene's bootstrap must bind against the swept host");
+
+            // Session death, then host AGAIN: the in-scene object survives
+            // shutdown despawned-but-alive, so the menu the unbind hands
+            // back must be able to bring a whole new session up on it — the
+            // respawn re-runs OnNetworkSpawn's reset, remembering nothing.
+            NetworkManager.Singleton.Shutdown();
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && bootstrap.SessionBound)
+                yield return null;
+            Assert.That(bootstrap.SessionBound, Is.False,
+                "session death must hand the menu back");
+
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline &&
+                   (NetworkManager.Singleton.ShutdownInProgress || NetworkManager.Singleton.IsListening))
+                yield return null;
+
+            bootstrap.StartHostSession();
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && !bootstrap.SessionBound)
+                yield return null;
+            Assert.That(bootstrap.SessionBound, Is.True,
+                "a re-host on the surviving in-scene object must rebind");
+            Assert.That(host.SessionMapId, Is.EqualTo("plant-room-b1"),
+                "the new session must seed fresh, not inherit the old one's ghost");
+        }
+
+        [UnityTest]
+        public IEnumerator TheTabletIsHonestBeforeTheFirstSnapshot()
+        {
+            // A tablet raised before any snapshot applies used to draw an
+            // empty grey box: the rebuild sentinel (-1) collided with
+            // LastAppliedTick's initial -1, and the "no session" text was
+            // unreachable. Now the pre-snapshot render says exactly what it
+            // knows: nothing yet.
+            var probe = new GameObject("TabletProbe");
+            probe.AddComponent<NetworkObject>();
+            var host = probe.AddComponent<NetworkedWorldHost>();
+            var tablet = probe.AddComponent<NetworkedTabletOverlay>();
+            tablet.Bind(host);
+            yield return null;
+
+            string text = tablet.RenderText();
+            Assert.That(text, Does.Contain("no session"),
+                "with no session joined, the tablet says so");
+            Assert.That(text, Does.Contain("awaiting first snapshot"),
+                "with no snapshot applied there is no clock worth printing");
+            Assert.That(text, Does.Contain("no observations logged"),
+                "an empty ledger reads as empty, not as a blank panel");
         }
     }
 }

@@ -42,7 +42,7 @@ Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
 "/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
 ```
 
-Current: **156 EditMode** (~2s) and **90 PlayMode** (~35s).
+Current: **156 EditMode** (~2s) and **93 PlayMode** (~40s).
 
 ## Playing it
 
@@ -70,6 +70,19 @@ scene and clicks **Join** (address defaults to 127.0.0.1). The first-person
 rig, verbs and tablet bind to the networked host through the same seams the
 single-player scene uses — the eye rides client prediction, the tablet reads
 replicated snapshots through the same formatter.
+
+Two caveats, stated because papering over them is how netcode lies:
+
+- **The Join click is manual-only for now.** The PlayMode suite drives Host
+  (including loading the committed scene through NGO's real in-scene spawn
+  sweep) but no automated test walks the client join path — NGO allows one
+  `NetworkManager` per process, so that needs the two-process harness or
+  NGO's multi-instance test helpers, neither wired up yet.
+- **Everyone joins on the same committed scene generation.** Regenerating the
+  scene mints a new identity for the in-scene NetworkObject (fresh fileIDs
+  under the same scene GUID), and peers whose scenes disagree about that
+  identity cannot soft-sync. Regenerate deliberately, commit the result, and
+  make sure every peer is on it.
 
 In the editor: **Window > General > Test Runner**.
 

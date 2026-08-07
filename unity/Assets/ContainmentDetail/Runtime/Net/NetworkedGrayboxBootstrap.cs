@@ -25,6 +25,13 @@ namespace ContainmentDetail.Runtime.Net
         /// <summary>Wires the in-scene host. Scene authoring and tests both use it.</summary>
         public void BindHost(NetworkedWorldHost sceneHost) => host = sceneHost;
 
+        /// <summary>
+        /// True while the presentation is bound to a live session. Public so
+        /// tests can pin the whole lifecycle: menu, bind, session death,
+        /// menu again.
+        /// </summary>
+        public bool SessionBound => _bound;
+
         FirstPersonInputSource _input;
         FirstPersonCameraRig _rig;
         NetworkedTabletOverlay _tablet;
@@ -32,7 +39,9 @@ namespace ContainmentDetail.Runtime.Net
         Camera _firstPersonCamera;
         string _address = "127.0.0.1";
         string _contentNote;
+        string _sessionNote;
         bool _bound;
+        bool _extractedHandoff;
 
         void Awake()
         {
@@ -75,13 +84,25 @@ namespace ContainmentDetail.Runtime.Net
                 _rig.Bind(host, _input);
                 _tablet.Bind(host);
                 _bound = true;
+                _extractedHandoff = false;
+                _sessionNote = null;
 
                 if (host.IsServer) LoadContent();
             }
 
+            // Binding is not one-way: the host quitting, the transport
+            // timing out, or a refused session all despawn the in-scene
+            // host without destroying it. A seam bound to a dead session
+            // would keep the HUD saying "joined" and turn every verb key
+            // into an RPC error — so the moment the session is gone, so is
+            // the binding, and the menu is the front door again.
+            if (_bound && SessionDead) Unbind();
+
             if (!_bound) return;
 
-            if (Input.GetKeyDown(KeyCode.Tab))
+            HandleExtractionHandoff();
+
+            if (!_extractedHandoff && Input.GetKeyDown(KeyCode.Tab))
             {
                 bool firstPerson = !_firstPersonCamera.enabled;
                 _firstPersonCamera.enabled = firstPerson;
@@ -96,6 +117,53 @@ namespace ContainmentDetail.Runtime.Net
                 var renderer = view.GetComponent<MeshRenderer>();
                 if (renderer != null) renderer.enabled = !_firstPersonCamera.enabled;
             }
+        }
+
+        bool SessionDead =>
+            host == null || !host.IsSpawned ||
+            NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening;
+
+        void Unbind()
+        {
+            _bound = false;
+            _extractedHandoff = false;
+            if (_tablet.Visible) _tablet.Toggle();
+            _input.Bind(null);
+            _rig.Bind(null, null);
+            _tablet.Bind(null);
+
+            // Hand the desk back: cursor free for the menu, the default
+            // first-person eye ready for whatever session comes next.
+            Cursor.lockState = CursorLockMode.None;
+            _firstPersonCamera.enabled = true;
+            _overheadCamera.enabled = false;
+            _sessionNote = "session ended — host left, or this build was refused";
+        }
+
+        void HandleExtractionHandoff()
+        {
+            // Extraction removes the body from the world; the first-person
+            // eye has nothing left to ride and would freeze mid-frame with
+            // the cursor captured. Hand the player the map table instead —
+            // the mission continues for the team, and they get to watch it.
+            // Gated on an applied snapshot so a stale extracted-list from a
+            // previous session can never trigger it.
+            if (_extractedHandoff || host.LastAppliedTick < 0) return;
+            if (!LocalOperativeExtracted()) return;
+
+            _extractedHandoff = true;
+            _firstPersonCamera.enabled = false;
+            _overheadCamera.enabled = true;
+            Cursor.lockState = CursorLockMode.None;
+        }
+
+        bool LocalOperativeExtracted()
+        {
+            string id = host.LocalPlayerId ?? string.Empty;
+            var extracted = host.ExtractedPlayers;
+            for (int i = 0; i < extracted.Count; i++)
+                if (extracted[i] == id) return true;
+            return false;
         }
 
         void LoadContent()
@@ -134,10 +202,23 @@ namespace ContainmentDetail.Runtime.Net
             var builder = new System.Text.StringBuilder(256);
             builder.AppendLine("CONTAINMENT DETAIL — co-op graybox");
             builder.AppendLine(host.IsServer ? "hosting" : "joined");
-            builder.AppendLine("Mouse look (click to capture, Esc to release)   WASD move   Tab overhead map");
-            builder.AppendLine("Q tablet   E grab   1-6 deploy   R retrieve   T door   G switch   H treat   X extract");
-            builder.AppendLine();
-            builder.AppendLine($"speed {host.LocalMoveSpeedPct}%" + (host.LocalDowned ? "   DOWN" : ""));
+
+            if (_extractedHandoff)
+            {
+                builder.AppendLine();
+                builder.AppendLine(host.MissionComplete
+                    ? "EXTRACTED — mission complete."
+                    : "EXTRACTED — the map table watches the rest of the mission.");
+                builder.AppendLine("Q tablet");
+            }
+            else
+            {
+                builder.AppendLine("Mouse look (click to capture, Esc to release)   WASD move   Tab overhead map");
+                builder.AppendLine("Q tablet   E grab   1-6 deploy   R retrieve   T door   G switch   H treat   X extract");
+                builder.AppendLine();
+                builder.AppendLine($"speed {host.LocalMoveSpeedPct}%" + (host.LocalDowned ? "   DOWN" : ""));
+            }
+
             builder.AppendLine(_contentNote ?? string.Empty);
             GUI.Label(new Rect(12f, 10f, 560f, 200f), builder.ToString());
 
@@ -155,6 +236,12 @@ namespace ContainmentDetail.Runtime.Net
             _address = GUI.TextField(new Rect(area.x + 20f, area.y + 72f, 190f, 24f), _address);
             if (GUI.Button(new Rect(area.x + 216f, area.y + 70f, 84f, 28f), "Join"))
                 StartClientSession(_address);
+
+            // Why the menu is back, when it is back for a reason.
+            if (_sessionNote != null)
+                GUI.Label(new Rect(area.x, area.y + 110f, area.width, 24f),
+                    _sessionNote, new GUIStyle(GUI.skin.label)
+                    { alignment = TextAnchor.MiddleCenter });
         }
 
         void DrawCrosshair()

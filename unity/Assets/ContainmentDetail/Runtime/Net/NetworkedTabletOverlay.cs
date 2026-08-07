@@ -26,7 +26,11 @@ namespace ContainmentDetail.Runtime.Net
         public void Toggle()
         {
             Visible = !Visible;
-            if (!Visible) _builtTick = -1;
+            if (!Visible)
+            {
+                _built = null;
+                _builtTick = -1;
+            }
         }
 
         void Update()
@@ -34,11 +38,23 @@ namespace ContainmentDetail.Runtime.Net
             if (Input.GetKeyDown(KeyCode.Q)) Toggle();
         }
 
+        /// <summary>
+        /// The exact text the raised tablet draws right now. Public so tests
+        /// can pin the wire-to-formatter weld without needing OnGUI to run —
+        /// batchmode does not reliably deliver GUI events.
+        /// </summary>
+        public string RenderText() => Build();
+
         void OnGUI()
         {
             if (!Visible || _host == null) return;
 
-            if (_builtTick != _host.LastAppliedTick)
+            // Rebuild when a new snapshot applied — or when there is no text
+            // at all, which is how the tablet is honest before the FIRST
+            // snapshot: LastAppliedTick starts at the same -1 the stow-time
+            // sentinel uses, and without the null check the panel would draw
+            // as an empty grey box until the wire delivered something.
+            if (_built == null || _builtTick != _host.LastAppliedTick)
             {
                 _built = Build();
                 _builtTick = _host.LastAppliedTick;
@@ -56,8 +72,11 @@ namespace ContainmentDetail.Runtime.Net
             var builder = new System.Text.StringBuilder(1024);
 
             builder.AppendLine("FIELD TABLET — incident log");
-            builder.AppendLine(
-                $"map: {_host.SessionMapId ?? "no session"}    {TabletFormatter.Clock(_host.LastAppliedTick)}");
+            // Before the first snapshot there is no clock worth printing —
+            // a fabricated T+0:00 would be the tablet's first lie.
+            builder.AppendLine(_host.LastAppliedTick < 0
+                ? $"map: {_host.SessionMapId ?? "no session"}    awaiting first snapshot"
+                : $"map: {_host.SessionMapId ?? "no session"}    {TabletFormatter.Clock(_host.LastAppliedTick)}");
             builder.AppendLine(_host.LastAnomaly.Present
                 ? "thermal: CONTACT"
                 : "thermal: no coverage");
