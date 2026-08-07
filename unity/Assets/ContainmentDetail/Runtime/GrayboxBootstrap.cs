@@ -133,6 +133,15 @@ namespace ContainmentDetail.Runtime
             var world = _host != null ? _host.World : null;
             if (world == null) return;
 
+            // Mission over: the debrief is the screen now. The report, not a
+            // rank — Phase H replaces the HUD, and the overhead camera the
+            // extraction handoff switched to keeps showing the site behind it.
+            if (_host.DebriefText != null)
+            {
+                DrawDebrief(_host.DebriefText);
+                return;
+            }
+
             // The HUD yields while the tablet is raised: two overlapping text
             // panels at graybox resolutions overprint each other, and the
             // evidence log is the one worth reading. Q closes the tablet and
@@ -198,6 +207,16 @@ namespace ContainmentDetail.Runtime
             // your attention is.
             if (_firstPersonCamera != null && _firstPersonCamera.enabled)
                 GUI.Label(new Rect(Screen.width / 2f - 4f, Screen.height / 2f - 8f, 12f, 16f), "·");
+        }
+
+        internal static void DrawDebrief(string text)
+        {
+            float width = Mathf.Min(720f, Screen.width - 40f);
+            float height = Mathf.Min(560f, Screen.height - 40f);
+            var area = new Rect(
+                (Screen.width - width) / 2f, (Screen.height - height) / 2f, width, height);
+            GUI.Box(area, GUIContent.none);
+            GUI.Label(new Rect(area.x + 16f, area.y + 12f, width - 32f, height - 24f), text);
         }
     }
 }

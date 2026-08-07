@@ -51,6 +51,14 @@ agreeing across the wire is the criterion demonstrated end to end.
   vulnerable. Replication is gated by thermal-imager coverage: no carrier in
   range, and its position never crosses the wire. It trips motion sensors like
   any other mover — subject identity stays in server-side provenance.
+- **The field debrief (GDD 6.1 Phase H, seeded ahead of Milestone 2)** —
+  mission completion replaces the HUD with the report on both transports:
+  GDD 6.4's dimensions (graded where graybox systems exist, `NOT ASSESSED`
+  with the reason where they don't), the Foundation-language assessment
+  (Exemplary through Failed), and a pivotal-events timeline built from the
+  ledger with its server-side provenance, the anomaly's own transition log,
+  and the extraction ticks. Server-built; the rendered text ships once at
+  mission end.
 
 ## Milestone goals not started
 
@@ -95,7 +103,7 @@ stated in [`../unity/README.md`](../unity/README.md)).
 
 ## Test totals
 
-156 EditMode + 93 PlayMode = **249 tests**, all headless, all green. Every
+166 EditMode + 96 PlayMode = **262 tests**, all headless, all green. Every
 substantive slice — the anomaly, the injury system, downed/rescue and the
 map, first-person + tablet, and the co-op front door — has been through a
 20+-agent adversarial review (14, 13, 11, 6 and 14 confirmed findings

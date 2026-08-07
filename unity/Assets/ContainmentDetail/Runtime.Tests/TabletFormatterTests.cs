@@ -23,6 +23,20 @@ namespace ContainmentDetail.Runtime.Tests
         }
 
         [Test]
+        public void TheTabletAndTheDebriefTellTheSameTime()
+        {
+            // Two clocks, one mission: the tablet's (Runtime) and the
+            // debrief's (Core, which cannot reference this assembly). The
+            // weld is by value — if either changes its arithmetic, a T+ on
+            // the tablet would disagree with the same tick on the report.
+            foreach (int tick in new[] { 0, 1, 29, 30, 1950, 5400, 30 * 600, 123456 })
+                Assert.That(
+                    ContainmentDetail.Core.Debrief.DebriefFormatter.Clock(tick),
+                    Is.EqualTo(TabletFormatter.Clock(tick)),
+                    $"the two mission clocks disagree at tick {tick}");
+        }
+
+        [Test]
         public void AMotionEpisodeReadsAsRawFact()
         {
             string started = TabletFormatter.ObservationLine(

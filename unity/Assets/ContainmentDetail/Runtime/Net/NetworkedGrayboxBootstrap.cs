@@ -193,6 +193,15 @@ namespace ContainmentDetail.Runtime.Net
                 return;
             }
 
+            // Mission over: Phase H replaces the HUD on every peer — the
+            // same rendered report the server built, drawn over the map
+            // table the extraction handoff switched to.
+            if (host.DebriefText != null)
+            {
+                GrayboxBootstrap.DrawDebrief(host.DebriefText);
+                return;
+            }
+
             if (_tablet != null && _tablet.Visible)
             {
                 DrawCrosshair();

@@ -278,5 +278,41 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(marker, Is.Not.Null, "coverage held but no marker was drawn");
             Assert.That(marker.position.x, Is.EqualTo(SimConfig.AnomalySpawnX).Within(0.01f));
         }
+
+        [UnityTest]
+        public IEnumerator ExtractionPublishesTheDebrief()
+        {
+            // Walk out for real — intent through the host's own tick, the
+            // zone check against the server position — and the completed
+            // mission must publish Phase H exactly once.
+            var target = new Vector3(SimConfig.ExtractionX, 0f, SimConfig.ExtractionZ);
+            float deadline = Time.realtimeSinceStartup + 15f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                var player = _host.World.PlayerFor(WorldHost.LocalPlayerId);
+                float dx = target.x - player.Position.X;
+                float dz = target.z - player.Position.Z;
+                if (dx * dx + dz * dz <= 1f) break;
+
+                float magnitude = Mathf.Sqrt(dx * dx + dz * dz);
+                _host.MoveIntent = new Vector2(dx / magnitude, dz / magnitude);
+                yield return null;
+            }
+            _host.MoveIntent = Vector2.zero;
+            yield return null;
+
+            Assert.That(_host.DebriefText, Is.Null,
+                "no debrief before the mission completes");
+            var result = _host.World.Extract(WorldHost.LocalPlayerId);
+            Assert.That(result.Ok, Is.True, $"setup: extraction failed: {result.Reason}");
+            yield return WaitForTicks(2);
+
+            Assert.That(_host.DebriefText, Is.Not.Null,
+                "mission complete but no debrief published");
+            Assert.That(_host.DebriefText, Does.Contain("FIELD DEBRIEF"));
+            Assert.That(_host.DebriefText, Does.Contain("assessment: EXEMPLARY"),
+                "one operative walks out clean: nothing lost, nobody hurt");
+            Assert.That(_host.DebriefText, Does.Contain("extracted"));
+        }
     }
 }

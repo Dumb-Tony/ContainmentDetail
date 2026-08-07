@@ -287,5 +287,72 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(text, Does.Contain("no observations logged"),
                 "an empty ledger reads as empty, not as a blank panel");
         }
+
+        [UnityTest]
+        public IEnumerator ExtractionEndsInTheDebriefOverTheMapTable()
+        {
+            // The whole ending, over the real netcode: walk to the dock's
+            // extraction ring, extract, and the mission completing must
+            // (a) hand the first-person eye over to the map table with the
+            // cursor freed — the co-op review's frozen-frame finding, pinned
+            // end to end — and (b) publish the server-built Phase H report.
+            BuildHostSession(out var host, out var bootstrap);
+            yield return null;
+
+            bootstrap.StartHostSession();
+            _hostObject.GetComponent<NetworkObject>().Spawn();
+            yield return null;
+            yield return null;
+
+            float deadline = Time.realtimeSinceStartup + 5f;
+            var rig = Object.FindAnyObjectByType<FirstPersonCameraRig>();
+            while (Time.realtimeSinceStartup < deadline &&
+                   Mathf.Abs(rig.transform.position.x - 7.5f) > 0.5f)
+                yield return null;
+
+            _bootstrapObject.GetComponent<FirstPersonInputSource>().enabled = false;
+
+            // Drive by the SERVER's position — extraction is checked there.
+            deadline = Time.realtimeSinceStartup + 15f;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                var player = host.ServerWorld.PlayerFor(host.LocalPlayerId);
+                float dx = 9.5f - player.Position.X;
+                float dz = -9.5f - player.Position.Z;
+                if (dx * dx + dz * dz <= 1f) break;
+                float magnitude = Mathf.Sqrt(dx * dx + dz * dz);
+                host.MoveIntent = new Vector2(dx / magnitude, dz / magnitude);
+                yield return null;
+            }
+            host.MoveIntent = Vector2.zero;
+            yield return null;
+
+            host.RequestExtract();
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline &&
+                   (!host.ServerWorld.MissionComplete || host.DebriefText == null))
+                yield return null;
+
+            Assert.That(host.ServerWorld.MissionComplete, Is.True,
+                "the sole operative extracted — the mission must complete");
+            Assert.That(host.DebriefText, Is.Not.Null, "no debrief published at mission end");
+            Assert.That(host.DebriefText, Does.Contain("FIELD DEBRIEF"));
+            Assert.That(host.DebriefText, Does.Contain("assessment: COMPROMISED"),
+                "the graybox-draught is still latent in the plant room — leaving it is Compromised");
+            Assert.That(host.DebriefText, Does.Contain("left uncontained"),
+                "the containment dimension names the abandonment");
+
+            // The map-table handoff, observable from the outside.
+            deadline = Time.realtimeSinceStartup + 5f;
+            var firstPerson = GameObject.Find("FirstPersonCamera").GetComponent<Camera>();
+            var overhead = GameObject.Find("CameraRig").GetComponentInChildren<Camera>(true);
+            while (Time.realtimeSinceStartup < deadline && firstPerson.enabled)
+                yield return null;
+            Assert.That(firstPerson.enabled, Is.False,
+                "the first-person eye must let go — its body no longer exists");
+            Assert.That(overhead.enabled, Is.True, "the map table takes over");
+            Assert.That(Cursor.lockState, Is.EqualTo(CursorLockMode.None),
+                "an extracted player gets their cursor back");
+        }
     }
 }

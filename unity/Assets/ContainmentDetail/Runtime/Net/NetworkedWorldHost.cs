@@ -122,6 +122,7 @@ namespace ContainmentDetail.Runtime.Net
             _predictionSeeded = false;
             LastAppliedTick = -1;
             MissionComplete = false;
+            DebriefText = null;
             LocalMoveSpeedPct = 100;
             LocalHazardProximity = 0;
             LocalDowned = false;
@@ -201,10 +202,31 @@ namespace ContainmentDetail.Runtime.Net
                 _ticksSinceSnapshot++;
             }
 
+            // Phase H: the mission completing publishes the debrief, once.
+            // Built and rendered server-side — the report reads ledger
+            // provenance and the anomaly's transition log, which never
+            // cross the wire mid-mission; post-mission the rendered text is
+            // exactly what everyone should see, so the TEXT is what ships.
+            if (DebriefText == null && _world.MissionComplete)
+            {
+                DebriefText = ContainmentDetail.Core.Debrief.DebriefFormatter.Render(
+                    ContainmentDetail.Core.Debrief.DebriefReport.Build(_world));
+                DebriefRpc(DebriefText);
+            }
+
             if (_ticksSinceSnapshot < SnapshotEveryNTicks) return;
             _ticksSinceSnapshot = 0;
             BroadcastSnapshot();
         }
+
+        /// <summary>
+        /// The rendered Phase H report; null until the mission completes.
+        /// On the server it is built; on a client it arrives, once.
+        /// </summary>
+        public string DebriefText { get; private set; }
+
+        [Rpc(SendTo.NotServer)]
+        void DebriefRpc(string text) => DebriefText = text;
 
         /// <summary>30 Hz simulation, 15 Hz on the wire.</summary>
         const int SnapshotEveryNTicks = 2;

@@ -69,6 +69,13 @@ namespace ContainmentDetail.Runtime
             _views = new WorldViewBinder(viewRoot);
         }
 
+        /// <summary>
+        /// The rendered Phase H report, non-null from the tick the mission
+        /// completes. Built exactly once — the world keeps ticking under the
+        /// debrief, but the report describes the operation, not the aftermath.
+        /// </summary>
+        public string DebriefText { get; private set; }
+
         void Update()
         {
             int ticks = _tick.Advance(Time.deltaTime);
@@ -77,6 +84,10 @@ namespace ContainmentDetail.Runtime
                 QueueLocalInput();
                 World.Step(SimConfig.TickSeconds);
             }
+
+            if (DebriefText == null && World.MissionComplete)
+                DebriefText = Core.Debrief.DebriefFormatter.Render(
+                    Core.Debrief.DebriefReport.Build(World));
 
             if (ticks > 0 || runWhenIdle) SyncViews();
         }

@@ -777,5 +777,114 @@ namespace ContainmentDetail.Core.Tests
             Assert.That(world.AnomalyOnThermal(), Is.False,
                 "the carrier left, and coverage left with them");
         }
+
+        [Test]
+        public void TheDebriefRemembersTheWholeContainmentRun()
+        {
+            // The Phase H capstone, end to end through the real world: lure,
+            // fence, bank, seal, recover the kit, walk out — then ask the
+            // debrief what happened and check it against what we just did.
+            // Every beat below is proven in isolation by an earlier test in
+            // this suite; this run is the story they add up to.
+            var world = WorldWithAnomaly(out var anomaly);
+            world.AddPlayer(Player, "op");
+            world.GiveItem(Player, ItemCatalog.FloodlightTripod);
+            world.GiveItem(Player, ItemCatalog.ReinforcedTransitCase);
+
+            // The lure IS the fence: a 60C floodlight on the anomaly's side
+            // of the arena outranks every body (FenceSealsTheCorridor's lure
+            // clause), so the draught wakes, locks onto the tripod, and
+            // banks on the rim of its own 40C contour.
+            int seq = 1000;
+            DeployAt(world, Player, ItemCatalog.FloodlightTripod,
+                new Vector3(-9f, 0f, 2f), seq, out seq);
+
+            // Deployer steps well clear of the hunt corridor (and of the
+            // arena crate parked at (-4,-3)).
+            WalkPlayerTo(world, new Vector3(-5f, 0f, -5f), ref seq);
+
+            for (int i = 0; i < 1500 && anomaly.State.StateId != "banked"; i++)
+                world.Step(Dt);
+            Assert.That(anomaly.State.StateId, Is.EqualTo("banked"),
+                "setup: the lure never banked it");
+            var banked = anomaly.State.Position;
+
+            // Seal: the case within 1.5m of wherever it actually banked. A
+            // banked anomaly has no contact capability, so the approach is
+            // safe by the rules, not by luck.
+            DeployAt(world, Player, ItemCatalog.ReinforcedTransitCase,
+                new Vector3(banked.X, 0f, banked.Z - 1f), seq, out seq);
+            for (int i = 0; i < 200 && anomaly.State.StateId != "contained"; i++)
+                world.Step(Dt);
+            Assert.That(anomaly.State.StateId, Is.EqualTo("contained"),
+                "setup: the seal never fired");
+
+            // Recover the kit: the tripod, then the case — the payload rides
+            // out in hand. Deploy order makes these deployed-1 and
+            // deployed-2.
+            WalkPlayerTo(world, new Vector3(-9f, 0f, 1.2f), ref seq);
+            Assert.That(world.Retrieve(Player, "deployed-1").Ok, Is.True,
+                "setup: tripod retrieval failed");
+            WalkPlayerTo(world, new Vector3(banked.X, 0f, banked.Z - 0.8f), ref seq);
+            Assert.That(world.Retrieve(Player, "deployed-2").Ok, Is.True,
+                "setup: case retrieval failed");
+
+            WalkPlayerTo(world, new Vector3(SimConfig.ExtractionX, 0f, SimConfig.ExtractionZ), ref seq);
+            Assert.That(world.Extract(Player).Ok, Is.True, "setup: extraction failed");
+
+            // ---- the debrief reads it all back ---- //
+            var report = Debrief.DebriefReport.Build(world);
+
+            Assert.That(report.Assessment, Is.EqualTo(Debrief.DebriefAssessment.Exemplary),
+                "custody, no injuries, every item recovered, everyone out");
+            Assert.That(report.CustodyEstablished, Is.True);
+            Assert.That(report.CustodyTick, Is.GreaterThan(0));
+            Assert.That(report.CustodyTick, Is.LessThanOrEqualTo(world.Tick));
+
+            // The anomaly's whole arc, in order, from its own transition log.
+            var arc = new List<string>();
+            foreach (var entry in report.Timeline)
+                if (entry.Kind == Debrief.DebriefEventKind.AnomalyTransition)
+                    arc.Add(entry.Detail);
+            Assert.That(arc.Count, Is.GreaterThanOrEqualTo(4), "the arc is missing beats");
+            Assert.That(arc[0], Does.StartWith("heat-detected"));
+            Assert.That(arc[arc.Count - 1],
+                Is.EqualTo("sealed: banked -> contained"),
+                "the story must end in the case");
+
+            var last = report.Timeline[report.Timeline.Count - 1];
+            Assert.That(last.Kind, Is.EqualTo(Debrief.DebriefEventKind.Extraction),
+                "the final beat is walking out");
+
+            string text = Debrief.DebriefFormatter.Render(report);
+            Assert.That(text, Does.Contain("assessment: EXEMPLARY"));
+            Assert.That(text, Does.Contain("custody established"));
+            Assert.That(text, Does.Contain("all deployed equipment recovered"));
+        }
+
+        /// <summary>WalkTo without a deploy at the end, same drive as DeployAt's.</summary>
+        static void WalkPlayerTo(WorldState world, Vector3 target, ref int seq)
+        {
+            for (int i = 0; i < 900; i++)
+            {
+                Vector3 pos = default;
+                foreach (var p in world.Snapshot().Players)
+                    if (p.Id == Player) pos = p.Position;
+
+                float dx = target.X - pos.X;
+                float dz = target.Z - pos.Z;
+                if (MathF.Sqrt(dx * dx + dz * dz) <= 0.15f)
+                {
+                    world.SetInput(Player, new InputCommand(seq++, 0f, 0f, 0f));
+                    world.Step(Dt);
+                    return;
+                }
+
+                float yaw = MathF.Atan2(dx, dz);
+                world.SetInput(Player, new InputCommand(seq++, MathF.Sin(yaw), MathF.Cos(yaw), yaw));
+                world.Step(Dt);
+            }
+            Assert.Fail($"never reached ({target.X}, {target.Z})");
+        }
     }
 }

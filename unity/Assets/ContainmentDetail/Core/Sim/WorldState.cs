@@ -818,9 +818,17 @@ namespace ContainmentDetail.Core.Sim
          * ---------------------------------------------------------------- */
 
         readonly List<string> _extracted = new List<string>();
+        readonly List<int> _extractedTicks = new List<int>();
 
         /// <summary>Players who have left the field successfully, in order.</summary>
         public IReadOnlyList<string> Extracted => _extracted;
+
+        /// <summary>
+        /// The tick each extraction landed on, aligned index-for-index with
+        /// <see cref="Extracted"/>. The debrief's timeline needs WHEN people
+        /// left, not just that they did.
+        /// </summary>
+        public IReadOnlyList<int> ExtractedTicks => _extractedTicks;
 
         /// <summary>
         /// Custody of the mission ends when everyone still standing has walked
@@ -864,6 +872,7 @@ namespace ContainmentDetail.Core.Sim
 
             RemovePlayer(playerId);
             _extracted.Add(playerId);
+            _extractedTicks.Add(_tick);
             return new InteractResult(true, "extracted");
         }
 
