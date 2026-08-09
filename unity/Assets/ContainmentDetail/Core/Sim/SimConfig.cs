@@ -24,6 +24,19 @@ namespace ContainmentDetail.Core.Sim
         /// <summary>How close a player must be to grab a crate. Server-validated.</summary>
         public const float InteractRange = 1.8f;
 
+        /// <summary>
+        /// Half-angle of the facing cone the proximity verbs prefer targets
+        /// inside (see <see cref="Aim"/>). Wide on purpose: this is
+        /// disambiguation between things already in reach, not marksmanship —
+        /// at 60° a player roughly looking at a thing has named it, and
+        /// anything behind the shoulder line has not.
+        /// </summary>
+        public const float AimConeHalfAngleDegrees = 60f;
+
+        /// <summary>Cos of the half-angle; the comparison the hot path uses.</summary>
+        public static readonly float AimConeCos =
+            (float)System.Math.Cos(AimConeHalfAngleDegrees * System.Math.PI / 180.0);
+
         /// <summary>How far in front of the carrier a held crate sits.</summary>
         public const float CarryOffset = 0.9f;
 

@@ -202,9 +202,9 @@ namespace ContainmentDetail.Runtime
 
             GUI.Label(new Rect(12f, 10f, 560f, 460f), builder.ToString());
 
-            // A crosshair only while the eye is first-person: proximity
-            // verbs need to know where your body is, and the dot is where
-            // your attention is.
+            // A crosshair only while the eye is first-person — and it is
+            // load-bearing now: verbs prefer the target you face, so the
+            // dot names which of two in-reach things you mean.
             if (_firstPersonCamera != null && _firstPersonCamera.enabled)
                 GUI.Label(new Rect(Screen.width / 2f - 4f, Screen.height / 2f - 8f, 12f, 16f), "·");
         }

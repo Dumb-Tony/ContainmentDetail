@@ -218,23 +218,22 @@ namespace ContainmentDetail.Core.Sim
                 return new InteractResult(true, "released");
             }
 
-            CrateState nearest = null;
-            float nearestDistance = float.PositiveInfinity;
-
+            // Faced crate preferred (see Aim): with two crates in reach, the
+            // one under the crosshair is the one grabbed.
+            var pick = AimPick<CrateState>.WithinReach();
+            bool anyFree = false;
             foreach (var crate in _crates.Values)
             {
                 if (crate.HeldBy != null) continue;
-                float distance = Movement.DistanceXZ(player.Position, crate.Position);
-                if (distance < nearestDistance)
-                {
-                    nearestDistance = distance;
-                    nearest = crate;
-                }
+                anyFree = true;
+                pick.Offer(crate,
+                    Movement.DistanceXZ(player.Position, crate.Position),
+                    Aim.InCone(player.Position, player.Yaw, crate.Position));
             }
 
-            if (nearest == null) return new InteractResult(false, "no free crate");
-            if (nearestDistance > SimConfig.InteractRange)
-                return new InteractResult(false, "out of range");
+            var nearest = pick.Best;
+            if (nearest == null)
+                return new InteractResult(false, anyFree ? "out of range" : "no free crate");
 
             nearest.HeldBy = id;
             player.Carrying = nearest.Id;
@@ -414,8 +413,9 @@ namespace ContainmentDetail.Core.Sim
         }
 
         /// <summary>
-        /// Toggles the nearest door in reach. The server checks reach against
-        /// its own position for the player, and refuses a door whose circuit is
+        /// Toggles the faced door in reach (nearest as the fallback — see
+        /// <see cref="Aim"/>). The server checks reach and facing against its
+        /// own state for the player, and refuses a door whose circuit is
         /// dead — an unpowered door is stuck, not locked, and the difference is
         /// that power can be restored.
         /// </summary>
@@ -427,19 +427,18 @@ namespace ContainmentDetail.Core.Sim
             var doorDowned = RefuseIfDowned(player);
             if (doorDowned.Reason != null) return doorDowned;
 
-            DoorState nearest = null;
-            float nearestDistance = SimConfig.InteractRange;
+            var pick = AimPick<DoorState>.WithinReach();
             foreach (var door in _doors)
             {
                 var solid = _map.DoorSolidFor(door.Id);
                 var centre = new Vector3(
                     (solid.MinX + solid.MaxX) / 2f, 0f, (solid.MinZ + solid.MaxZ) / 2f);
-                float distance = Movement.DistanceXZ(player.Position, centre);
-                if (distance > nearestDistance) continue;
-                nearestDistance = distance;
-                nearest = door;
+                pick.Offer(door,
+                    Movement.DistanceXZ(player.Position, centre),
+                    Aim.InCone(player.Position, player.Yaw, centre));
             }
 
+            var nearest = pick.Best;
             if (nearest == null) return new InteractResult(false, "no door in reach");
 
             foreach (var circuit in _circuits)
@@ -453,7 +452,7 @@ namespace ContainmentDetail.Core.Sim
             return new InteractResult(true, nearest.Open ? "opened" : "closed");
         }
 
-        /// <summary>Toggles the nearest circuit switch in reach.</summary>
+        /// <summary>Toggles the faced circuit switch in reach (nearest as the fallback).</summary>
         public InteractResult ToggleNearestCircuit(string playerId)
         {
             if (!_players.TryGetValue(playerId, out var player))
@@ -462,16 +461,13 @@ namespace ContainmentDetail.Core.Sim
             var circuitDowned = RefuseIfDowned(player);
             if (circuitDowned.Reason != null) return circuitDowned;
 
-            CircuitState nearest = null;
-            float nearestDistance = SimConfig.InteractRange;
+            var pick = AimPick<CircuitState>.WithinReach();
             foreach (var circuit in _circuits)
-            {
-                float distance = Movement.DistanceXZ(player.Position, circuit.SwitchPosition);
-                if (distance > nearestDistance) continue;
-                nearestDistance = distance;
-                nearest = circuit;
-            }
+                pick.Offer(circuit,
+                    Movement.DistanceXZ(player.Position, circuit.SwitchPosition),
+                    Aim.InCone(player.Position, player.Yaw, circuit.SwitchPosition));
 
+            var nearest = pick.Best;
             if (nearest == null) return new InteractResult(false, "no switch in reach");
 
             nearest.On = !nearest.On;
@@ -535,8 +531,15 @@ namespace ContainmentDetail.Core.Sim
         {
             if (!_players.TryGetValue(medicId, out var medic)) return null;
 
-            string nearest = null;
-            float nearestDistance = SimConfig.InteractRange;
+            // The faced teammate is preferred — with two hurt bodies in
+            // reach, the medic kneels to the one they are looking at, and
+            // only falls back to nearest when facing neither. Ties broken by
+            // ordinal id within each tier, never dictionary order.
+            string coneId = null;
+            float coneDistance = SimConfig.InteractRange;
+            string nearId = null;
+            float nearDistance = SimConfig.InteractRange;
+
             foreach (var pair in _players)
             {
                 if (pair.Key == medicId) continue;
@@ -544,17 +547,28 @@ namespace ContainmentDetail.Core.Sim
                     !HealthSystem.HasUnstabilized(pair.Value)) continue;
 
                 float distance = Movement.DistanceXZ(medic.Position, pair.Value.Position);
-                if (distance > nearestDistance) continue;
+                if (distance > SimConfig.InteractRange) continue;
 
-                // Ties broken by ordinal id, never dictionary order.
-                if (nearest != null && distance == nearestDistance &&
-                    string.CompareOrdinal(pair.Key, nearest) > 0) continue;
+                if (Take(distance, pair.Key, nearDistance, nearId))
+                {
+                    nearDistance = distance;
+                    nearId = pair.Key;
+                }
 
-                nearestDistance = distance;
-                nearest = pair.Key;
+                if (Aim.InCone(medic.Position, medic.Yaw, pair.Value.Position) &&
+                    Take(distance, pair.Key, coneDistance, coneId))
+                {
+                    coneDistance = distance;
+                    coneId = pair.Key;
+                }
             }
 
-            return nearest;
+            return coneId ?? nearId;
+
+            static bool Take(float distance, string id, float bestDistance, string bestId) =>
+                distance < bestDistance ||
+                (distance == bestDistance &&
+                 (bestId == null || string.CompareOrdinal(id, bestId) < 0));
         }
 
         /// <summary>
@@ -794,23 +808,18 @@ namespace ContainmentDetail.Core.Sim
             return new InteractResult(true, "retrieved");
         }
 
-        /// <summary>Nearest deployed item within reach, or null.</summary>
+        /// <summary>Faced deployed item within reach (nearest as the fallback), or null.</summary>
         public DeployedItemState NearestDeployed(string playerId)
         {
             if (!_players.TryGetValue(playerId, out var player)) return null;
 
-            DeployedItemState nearest = null;
-            float nearestDistance = SimConfig.InteractRange;
-
+            var pick = AimPick<DeployedItemState>.WithinReach();
             foreach (var item in _deployed.Values)
-            {
-                float distance = Movement.DistanceXZ(player.Position, item.Position);
-                if (distance > nearestDistance) continue;
-                nearestDistance = distance;
-                nearest = item;
-            }
+                pick.Offer(item,
+                    Movement.DistanceXZ(player.Position, item.Position),
+                    Aim.InCone(player.Position, player.Yaw, item.Position));
 
-            return nearest;
+            return pick.Best;
         }
 
         /* ---------------------------------------------------------------- *

@@ -42,7 +42,7 @@ Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
 "/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
 ```
 
-Current: **166 EditMode** (~2s) and **96 PlayMode** (~45s).
+Current: **174 EditMode** (~2s) and **96 PlayMode** (~45s).
 
 ## Playing it
 
@@ -58,6 +58,9 @@ first person: click to capture the mouse, look around, WASD moves relative
 to where you face; Tab flips to the overhead map view, Esc releases the
 cursor. Other controls are on the in-game HUD: E grab/release, 1–6 deploy
 by inventory slot, R retrieve, T door, G switch, H treat self, X extract.
+Verbs prefer what you face: with two things in reach, the one under the
+crosshair is the one you get (server-resolved from your yaw — facing
+narrows choice, never extends reach).
 Extracting hands you the overhead map table, and the mission completing
 replaces the HUD with the field debrief — the Phase H report, graded on
 GDD 6.4's dimensions with the operation's pivotal events on the mission

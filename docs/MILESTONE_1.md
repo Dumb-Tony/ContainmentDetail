@@ -67,6 +67,10 @@ agreeing across the wire is the criterion demonstrated end to end.
   overhead map toggle, crosshair, cursor capture. The simulation, wire and
   prediction are untouched — first person is a client-side change of basis,
   and a weld test pins the rotation to the simulation's own idea of forward.
+  Aim-based interaction landed after it: all five proximity verbs prefer the
+  target inside the facing cone, server-resolved from the player's own yaw —
+  facing narrows choice among things in reach, never extends it, and falls
+  back to nearest so a crate underfoot is never refused.
 - ~~Doors and power~~ — done: one door on one circuit, obstacle collision in Movement (axis-separated, prediction-parity tested), power gating, toggles over RPCs.
 - ~~Simple injury (GDD 9.3)~~ — done: the full 9.3 condition taxonomy as
   data; chill-contact as an authored capability (8-tick dwell window, 90-tick
@@ -103,7 +107,7 @@ What remains before calling the milestone closed is polish.
 
 ## Test totals
 
-166 EditMode + 96 PlayMode = **262 tests**, all headless, all green. Every
+174 EditMode + 96 PlayMode = **270 tests**, all headless, all green. Every
 substantive slice — the anomaly, the injury system, downed/rescue and the
 map, first-person + tablet, and the co-op front door — has been through a
 20+-agent adversarial review (14, 13, 11, 6 and 14 confirmed findings

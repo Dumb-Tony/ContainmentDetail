@@ -10,9 +10,10 @@ namespace ContainmentDetail.Runtime
     /// crates and deployed kit face); pitch never does — nothing simulated
     /// cares where you are looking vertically, so it stays a camera fact.
     ///
-    /// Verbs are unchanged from the top-down motor: proximity-resolved
-    /// server-side, exactly as before. Aim-based interaction is a later
-    /// slice; nearest-in-reach plays honestly in first person.
+    /// Verbs are still proximity-resolved server-side, but the server now
+    /// prefers the target inside the facing cone (see Core.Sim.Aim): the
+    /// yaw this component has always sent is the aim. Nothing new crosses
+    /// the wire, and the client still never names a target.
     /// </summary>
     public sealed class FirstPersonInputSource : MonoBehaviour
     {
