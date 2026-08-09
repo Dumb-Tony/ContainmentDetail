@@ -185,8 +185,10 @@ namespace ContainmentDetail.Core.Sim
         /// so two Serious injuries are not worse than one Critical. A
         /// stabilized condition recovers a flat step, capped at healthy:
         /// better, never whole, never faster. Carrying a mission object is
-        /// one more min-term (GDD 9.2), which is why every place that flips
-        /// <see cref="PlayerState.Carrying"/> must call this.
+        /// one more min-term (GDD 9.2), dragging a downed teammate another
+        /// (GDD 9.5) — which is why every place that flips
+        /// <see cref="PlayerState.Carrying"/> or
+        /// <see cref="PlayerState.Dragging"/> must call this.
         /// </summary>
         public static void Recompute(PlayerState player)
         {
@@ -200,7 +202,10 @@ namespace ContainmentDetail.Core.Sim
                 return;
             }
 
-            int pct = player.Carrying != null ? SimConfig.CarrySpeedPct : SimConfig.HealthyPct;
+            int pct = SimConfig.HealthyPct;
+            if (player.Carrying != null) pct = SimConfig.CarrySpeedPct;
+            if (player.Dragging != null && SimConfig.DragSpeedPct < pct)
+                pct = SimConfig.DragSpeedPct;
             foreach (var condition in player.Conditions)
             {
                 if (condition.Kind != ConditionKind.MobilityInjury) continue;

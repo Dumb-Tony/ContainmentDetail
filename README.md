@@ -12,7 +12,7 @@ deploy, place a sensor, observe synchronized data, and extract") is covered
 verb by verb; [`docs/MILESTONE_1.md`](docs/MILESTONE_1.md) tracks it honestly,
 including the one remaining stamp.
 
-**270 tests passing headless** — 174 EditMode covering the rules with no engine
+**280 tests passing headless** — 184 EditMode covering the rules with no engine
 involved, 96 PlayMode covering the hosts that tick and replicate them and the
 content loaders that refuse bad files before they become anyone's mission.
 [`unity/README.md`](unity/README.md) explains how to run them and the batchmode

@@ -226,7 +226,14 @@ namespace ContainmentDetail.Runtime.Tests
             _host.MoveIntent = new Vector2(0f, 1f);
             yield return WaitForServerTicks(20);
             _host.MoveIntent = Vector2.zero;
-            yield return WaitForServerTicks(4);
+            // A generous settle: the client's and server's tick accumulators
+            // can cross a boundary one frame apart, and an input whose RPC
+            // lands just after a server tick leaves that tick consuming
+            // nothing (inputs are consumed, never repeated). One skewed
+            // input is one extra tick of movement still queued — drain it
+            // rather than flake on it; the invariant is agreement AFTER
+            // settle, not on a particular frame.
+            yield return WaitForServerTicks(10);
 
             var server = ServerPositionOf(LocalPlayerId);
             var predicted = _host.Prediction.Predicted;

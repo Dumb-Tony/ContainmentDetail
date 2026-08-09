@@ -50,6 +50,15 @@ namespace ContainmentDetail.Core.Sim
         /// </summary>
         public string Carrying;
 
+        /// <summary>
+        /// Downed teammate this player is dragging, or null (GDD 9.5).
+        /// Hands-exclusive with <see cref="Carrying"/> — a body and a box do
+        /// not share a grip. One-directional like a crate's HeldBy inverse:
+        /// the dragged body carries no back-reference, so "who drags me" is a
+        /// scan, and there are at most five players to scan.
+        /// </summary>
+        public string Dragging;
+
         public readonly Inventory Inventory = new Inventory();
 
         /// <summary>
@@ -91,6 +100,7 @@ namespace ContainmentDetail.Core.Sim
             Position = Position,
             Yaw = Yaw,
             Carrying = Carrying,
+            Dragging = Dragging,
             MoveSpeedPct = MoveSpeedPct,
             LifeState = LifeState,
         };

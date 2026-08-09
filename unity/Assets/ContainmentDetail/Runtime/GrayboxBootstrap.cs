@@ -184,6 +184,10 @@ namespace ContainmentDetail.Runtime
                 if (player.Carrying != null)
                     builder.AppendLine($"Hands: {player.Carrying} (carry law {SimConfig.CarrySpeedPct}%)");
 
+                if (player.Dragging != null)
+                    builder.AppendLine(
+                        $"Dragging: {player.Dragging} (drag law {SimConfig.DragSpeedPct}%) — E releases, X in the ring extracts them first");
+
                 builder.AppendLine($"Speed: {player.MoveSpeedPct}%");
                 foreach (var condition in player.Conditions)
                     builder.AppendLine(

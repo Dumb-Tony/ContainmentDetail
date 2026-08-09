@@ -126,6 +126,7 @@ namespace ContainmentDetail.Runtime.Net
             LocalMoveSpeedPct = 100;
             LocalHazardProximity = 0;
             LocalDowned = false;
+            LocalDragging = null;
             LastAnomaly = default;
             _extractedPlayers.Clear();
             _observations.Clear();
@@ -195,6 +196,11 @@ namespace ContainmentDetail.Runtime.Net
 
         void ServerTick()
         {
+            // Same one-frame shutdown window as ClientTick: IsServer can
+            // outlive IsListening by an Update, and a snapshot interval
+            // landing there would broadcast into a stopped manager.
+            if (NetworkManager == null || !NetworkManager.IsListening || !IsSpawned) return;
+
             int ticks = _tick.Advance(Time.deltaTime);
             for (int i = 0; i < ticks; i++)
             {
@@ -299,6 +305,7 @@ namespace ContainmentDetail.Runtime.Net
                     Position = new Vector3(p.Position.X, p.Position.Y, p.Position.Z),
                     Yaw = p.Yaw,
                     Carrying = p.Carrying ?? string.Empty,
+                    Dragging = p.Dragging ?? string.Empty,
                     AckSeq = _world.AckFor(p.Id),
                     Inventory = carried,
                     MoveSpeedPct = p.MoveSpeedPct,
@@ -414,6 +421,13 @@ namespace ContainmentDetail.Runtime.Net
             // blind live avatar — moving under unseen keypresses, radiating
             // heat, holding MissionComplete hostage.
             if (_sessionMap == null || _sessionRefused) return;
+
+            // Shutdown is deferred a frame in NGO: IsClient can outlive
+            // IsListening by exactly one Update, and an input tick landing in
+            // that window sends an RPC into a stopped manager (an ILPP error
+            // per keypress — the co-op review's dead-session complaint, one
+            // frame wide). The session is over the moment the manager stops.
+            if (NetworkManager == null || !NetworkManager.IsListening || !IsSpawned) return;
 
             int ticks = _clientTick.Advance(Time.deltaTime);
             if (ticks == 0) return;
@@ -542,6 +556,9 @@ namespace ContainmentDetail.Runtime.Net
 
         /// <summary>Whether the local player is down (GDD 9.5), from the last snapshot.</summary>
         public bool LocalDowned { get; private set; }
+
+        /// <summary>Teammate this peer is dragging (GDD 9.5), from the last snapshot; null when none.</summary>
+        public string LocalDragging { get; private set; }
 
         /// <summary>Requests the three-second self-treat kneel. The server decides.</summary>
         public void RequestTreatSelf() => TreatSelfRpc();
@@ -821,6 +838,8 @@ namespace ContainmentDetail.Runtime.Net
                         LocalMoveSpeedPct = p.MoveSpeedPct;
                         LocalHazardProximity = p.HazardProximity;
                         LocalDowned = p.LifeState == 1;
+                        string dragging = p.Dragging.ToString();
+                        LocalDragging = dragging.Length > 0 ? dragging : null;
                     }
 
                     bool downed = p.LifeState == 1;

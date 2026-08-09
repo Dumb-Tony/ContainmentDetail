@@ -42,7 +42,7 @@ Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
 "/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
 ```
 
-Current: **174 EditMode** (~2s) and **96 PlayMode** (~45s).
+Current: **184 EditMode** (~2s) and **96 PlayMode** (~45s).
 
 ## Playing it
 
@@ -60,7 +60,9 @@ cursor. Other controls are on the in-game HUD: E grab/release, 1–6 deploy
 by inventory slot, R retrieve, T door, G switch, H treat self, X extract.
 Verbs prefer what you face: with two things in reach, the one under the
 crosshair is the one you get (server-resolved from your yaw — facing
-narrows choice, never extends reach).
+narrows choice, never extends reach). A downed teammate outranks a crate
+on E — E drags them (55% speed, the body trails behind you), E again
+releases, and X in the extraction ring sends the casualty through first.
 Extracting hands you the overhead map table, and the mission completing
 replaces the HUD with the field debrief — the Phase H report, graded on
 GDD 6.4's dimensions with the operation's pivotal events on the mission

@@ -43,6 +43,9 @@ namespace ContainmentDetail.Runtime.Net
         public float Yaw;
         public FixedString32Bytes Carrying;
 
+        /// <summary>Downed teammate this player is dragging; empty when none (GDD 9.5).</summary>
+        public FixedString32Bytes Dragging;
+
         /// <summary>
         /// Newest input this player's client had applied as of this snapshot.
         ///
@@ -88,6 +91,7 @@ namespace ContainmentDetail.Runtime.Net
             serializer.SerializeValue(ref Position);
             serializer.SerializeValue(ref Yaw);
             serializer.SerializeValue(ref Carrying);
+            serializer.SerializeValue(ref Dragging);
             serializer.SerializeValue(ref AckSeq);
 
             int itemCount = Inventory?.Length ?? 0;

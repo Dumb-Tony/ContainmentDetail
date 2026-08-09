@@ -204,6 +204,10 @@ namespace ContainmentDetail.Core.Sim
             var downed = RefuseIfDowned(player);
             if (downed.Reason != null) return downed;
 
+            // Hands empty in the order they filled: a dragged teammate is
+            // let go before a carried crate is put down.
+            if (player.Dragging != null) return ReleaseDragged(player);
+
             if (player.Carrying != null)
             {
                 _crates.TryGetValue(player.Carrying, out var held);
@@ -216,6 +220,28 @@ namespace ContainmentDetail.Core.Sim
                 held.HeldBy = null;
                 held.Position = CrateDropPosition(player, held.Position);
                 return new InteractResult(true, "released");
+            }
+
+            // A body outranks a box, always: if any downed teammate is in
+            // reach (facing-aware like everything else), E means rescue and
+            // the crates wait. One dragger per casualty.
+            var bodyPick = AimPick<PlayerState>.WithinReach();
+            foreach (var pair in _players)
+            {
+                if (pair.Key == id) continue;
+                if (pair.Value.LifeState != PlayerLifeState.Downed) continue;
+                if (DraggedByAnyone(pair.Key)) continue;
+                bodyPick.Offer(pair.Value,
+                    Movement.DistanceXZ(player.Position, pair.Value.Position),
+                    Aim.InCone(player.Position, player.Yaw, pair.Value.Position));
+            }
+
+            var casualty = bodyPick.Best;
+            if (casualty != null)
+            {
+                player.Dragging = casualty.Id;
+                HealthSystem.Recompute(player);
+                return new InteractResult(true, $"dragging {casualty.Id}");
             }
 
             // Faced crate preferred (see Aim): with two crates in reach, the
@@ -243,6 +269,44 @@ namespace ContainmentDetail.Core.Sim
             // client adopts it from the next snapshot like any other change.
             HealthSystem.Recompute(player);
             return new InteractResult(true, "grabbed");
+        }
+
+        static float ClampToWorld(float value) =>
+            value > SimConfig.PlayerLimit ? SimConfig.PlayerLimit
+            : value < -SimConfig.PlayerLimit ? -SimConfig.PlayerLimit
+            : value;
+
+        bool DraggedByAnyone(string targetId)
+        {
+            foreach (var other in _players.Values)
+                if (other.Dragging == targetId) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Lets go of a dragged teammate. Same guard as a crate drop: the
+        /// trailing point can sit inside a wall band the dragger walked
+        /// along, so a body that would land in geometry lands at the
+        /// dragger's feet instead — the dragger stands there, so the spot is
+        /// provably clear.
+        /// </summary>
+        InteractResult ReleaseDragged(PlayerState dragger)
+        {
+            if (_players.TryGetValue(dragger.Dragging, out var body))
+            {
+                var at = new Vector3(body.Position.X, 0f, body.Position.Z);
+                foreach (var solid in _solids)
+                    if (solid.OverlapsCircle(at, SimConfig.PlayerRadius))
+                    {
+                        body.Position = new Vector3(
+                            dragger.Position.X, 0f, dragger.Position.Z);
+                        break;
+                    }
+            }
+
+            dragger.Dragging = null;
+            HealthSystem.Recompute(dragger);
+            return new InteractResult(true, "released teammate");
         }
 
         /// <summary>
@@ -329,6 +393,29 @@ namespace ContainmentDetail.Core.Sim
                     carrier.Position.Z + forward.Z * SimConfig.CarryOffset);
             }
 
+            // Dragged teammates trail their dragger — after all movement,
+            // like carried crates, so the body is never a tick behind the
+            // hands pulling it. Clamped to the world like any player.
+            foreach (var pair in _players)
+            {
+                var dragger = pair.Value;
+                if (dragger.Dragging == null) continue;
+
+                if (!_players.TryGetValue(dragger.Dragging, out var body))
+                {
+                    // Extracted or disconnected out from under the grip.
+                    dragger.Dragging = null;
+                    HealthSystem.Recompute(dragger);
+                    continue;
+                }
+
+                var back = Movement.ForwardFromYaw(dragger.Yaw);
+                body.Position = new Vector3(
+                    ClampToWorld(dragger.Position.X - back.X * SimConfig.DragOffset),
+                    0f,
+                    ClampToWorld(dragger.Position.Z - back.Z * SimConfig.DragOffset));
+            }
+
             // The anomaly steps after all player-driven movement, on this
             // tick's final heat picture; its landed contacts become injuries
             // immediately after, so a speed change takes effect on the NEXT
@@ -342,9 +429,19 @@ namespace ContainmentDetail.Core.Sim
                 _anomaly.Step(_tick, _heat, deployedList, Pressure);
 
                 if (_anomaly.ContactsThisTick.Count > 0)
+                {
                     HealthSystem.ApplyContacts(
                         _tick, _anomaly.ContactsThisTick, _anomaly.Definition,
                         _anomaly.State.Id, _players, Evidence, Pressure);
+
+                    // A dragger who just went down drops what they drag:
+                    // both on the floor, side by side. The release guard
+                    // keeps the body out of geometry.
+                    foreach (var pair in _players)
+                        if (pair.Value.LifeState == PlayerLifeState.Downed &&
+                            pair.Value.Dragging != null)
+                            ReleaseDragged(pair.Value);
+                }
             }
 
             // Sensors observe the tick's final positions, after movement,
@@ -620,6 +717,16 @@ namespace ContainmentDetail.Core.Sim
                     HealthSystem.Revive(target);
                     medic.Inventory.Remove(ItemCatalog.TraumaKit);
 
+                    // A revived operative stands up out of the drag:
+                    // whoever was pulling them lets go — you drag a
+                    // casualty, not a colleague.
+                    foreach (var pair in _players)
+                        if (pair.Value.Dragging == target.Id)
+                        {
+                            pair.Value.Dragging = null;
+                            HealthSystem.Recompute(pair.Value);
+                        }
+
                     Evidence.Append(
                         new ObservationDraft(
                             ObservationKind.TreatmentApplied,
@@ -878,6 +985,22 @@ namespace ContainmentDetail.Core.Sim
 
             if (!_map.InExtractionZone(player.Position))
                 return new InteractResult(false, "not in the extraction zone");
+
+            // GDD 9.5's third verb: a dragger in the ring sends the casualty
+            // through FIRST — the body rides where the hands are, so the
+            // dragger's position governs — and the next X extracts them too.
+            // The casualty leaves the field alive, downed, and counted.
+            if (player.Dragging != null &&
+                _players.TryGetValue(player.Dragging, out var casualty))
+            {
+                string casualtyId = casualty.Id;
+                player.Dragging = null;
+                HealthSystem.Recompute(player);
+                RemovePlayer(casualtyId);
+                _extracted.Add(casualtyId);
+                _extractedTicks.Add(_tick);
+                return new InteractResult(true, "teammate extracted");
+            }
 
             RemovePlayer(playerId);
             _extracted.Add(playerId);

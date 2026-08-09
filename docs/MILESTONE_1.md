@@ -79,7 +79,16 @@ agreeing across the wire is the criterion demonstrated end to end.
   prediction; a 3-second kneel treatment channel that stabilizes-not-erases
   and consumes the trauma kit on completion only; the escapability invariant
   (Critical 50% = 2.10 m/s > drawn 2.0 m/s) pinned by a content-vs-config
-  test. Downed (9.5) is deliberately out, with its socket reserved.
+  test. Downed & rescue (9.5) landed in that reserved socket — third contact
+  downs, every verb refuses server-side, a teammate's kneel revives — and
+  the drag verb completes the set: a body outranks a box on E, the drag law
+  (55%, still faster than the drawn anomaly's 2.0 m/s — a rescue that
+  cannot outrun the cause is a trap) rides the same replicated speed byte
+  min-combined, a dragger who goes down drops the casualty, a revived
+  casualty stands out of the drag, and a dragger in the extraction ring
+  sends the casualty through first. Missing and Dead remain socketed:
+  nothing in the graybox kills or relocates players yet, and saying so
+  beats faking it.
 - ~~A graybox map beyond the flat arena~~ — done: **plant-room-b1**, the
   graybox-draught incident site (dock, dogleg stairwell, fence-width service
   corridor, sealed plant room with the designed unpowered long way round, a
@@ -107,7 +116,7 @@ What remains before calling the milestone closed is polish.
 
 ## Test totals
 
-174 EditMode + 96 PlayMode = **270 tests**, all headless, all green. Every
+184 EditMode + 96 PlayMode = **280 tests**, all headless, all green. Every
 substantive slice — the anomaly, the injury system, downed/rescue and the
 map, first-person + tablet, and the co-op front door — has been through a
 20+-agent adversarial review (14, 13, 11, 6 and 14 confirmed findings

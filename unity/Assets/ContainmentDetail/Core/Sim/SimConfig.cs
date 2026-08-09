@@ -128,6 +128,19 @@ namespace ContainmentDetail.Core.Sim
         /// </summary>
         public const int CarrySpeedPct = 75;
 
+        /// <summary>
+        /// Dragging a downed teammate (GDD 9.5: "teammates can stabilize,
+        /// drag, or extract them"). Heavier than a crate, so slower than the
+        /// carry law — but 55% = 2.31 m/s stays above the drawn anomaly's
+        /// 2.0, because a rescue that cannot outrun the thing that caused it
+        /// is not a mechanic, it is a trap. Min-combined like every other
+        /// speed term.
+        /// </summary>
+        public const int DragSpeedPct = 55;
+
+        /// <summary>How far behind the dragger the dragged body trails.</summary>
+        public const float DragOffset = 0.7f;
+
         /// <summary>Treatment channel: three seconds of kneeling, tick-counted (GDD 20.4).</summary>
         public const int TreatChannelTicks = 90;
 
