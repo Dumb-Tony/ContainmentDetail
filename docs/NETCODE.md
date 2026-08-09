@@ -242,6 +242,60 @@ left to correct, so reporting only final values measures convergence and calls
 it prediction, which is how an inert predictor would look identical to a
 working one.
 
+### The Join click, proven
+
+The co-op review left one documented gap: the client JOIN path — the real
+front door's `StartClientSession`, the bind against an in-scene host
+synchronized from a remote server, the rig and tablet on a peer whose
+`ServerWorld` is null — ran only when a human clicked Join. It cannot run
+in one process: NGO allows one `NetworkManager`, and two peers of an
+in-scene NetworkObject cannot share one loaded scene.
+
+So the two-process harness grew a second head. `NetTestBuild.BuildCoop`
+builds the **committed** `GrayboxCoop.unity` — not a generated stand-in,
+because the serialized `GlobalObjectIdHash` is exactly what client
+synchronization keys on — and `CoopHarnessDriver` arms itself only in a
+process launched with `-coopMode`, so the scene asset carries no harness
+code and stays byte-identical to what a player runs.
+
+```bash
+Unity.exe -batchmode -nographics -quit -projectPath . -executeMethod ContainmentDetail.EditorTools.NetTestBuild.BuildCoop
+Build/CoopJoin/ContainmentDetailCoop.exe -batchmode -nographics -logFile h.log -coopMode host -coopPort 7788 -coopSeconds 60
+Build/CoopJoin/ContainmentDetailCoop.exe -batchmode -nographics -logFile j.log -coopMode join -coopPort 7788 -coopSeconds 50
+```
+
+The stamp, real UDP over loopback, both processes exiting 0:
+
+```
+JOIN  bound=True (in-scene host synchronized and seams bound)
+      serverWorld=null on the client (correct)
+      sessionMap=plant-room-b1
+      seeded at 7.50,-7.50 kit=5 items
+      tablet renders the replicated session
+      extracted=True (round trip: intent up, snapshots back, verb honoured)
+HOST  joiner=client-1 seated tick=77
+      joiner extracted tick=92
+      missionComplete=False with host in the field (correct)
+```
+
+Every line is one of the review's unexercised claims, now exercised: the
+committed identity soft-syncs (`bound=True` is impossible without the hash
+matching), the authority boundary holds on a genuine client, the session
+handshake arrives, snapshots seed prediction and deliver the scene's kit,
+the welded tablet renders replicated state, and a verb round-trips. The
+host's last line is the inverse guard: one operative leaving must not end
+everyone's mission.
+
+One timing lesson: the `SessionRpc` is sent the moment the server seats
+the client, and NGO defers it until the target object finishes spawning
+on the receiving end — asserting the session immediately after binding
+races that deferral queue. The driver waits for it, as any client UI
+implicitly does.
+
+This run is on-demand (build + two processes), not part of the PlayMode
+suite — the suite's committed-scene test covers the server half of the
+sweep; this covers the client half over a socket.
+
 ### Still not covered
 
 - **Bandwidth.** Snapshots are full state with no delta encoding. Right order —

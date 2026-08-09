@@ -19,14 +19,16 @@ namespace ContainmentDetail.Runtime.Tests
     /// scene asset is loaded and spawned through NGO's real in-scene sweep,
     /// and session death hands the menu back.
     ///
-    /// KNOWN GAP, stated rather than papered over: the client JOIN path —
-    /// StartClientSession, the bind against a host object synchronized from
-    /// a remote server, the rig on a peer whose ServerWorld is null — is NOT
-    /// covered here. NGO allows one NetworkManager per process, so an
-    /// automated join needs either the two-process harness (HeadlessPeer
-    /// drives the wire protocol but not this bootstrap) or NGO's
-    /// multi-instance test helpers. Until one of those is wired up, joining
-    /// is exercised by hand: a second editor or build clicks Join.
+    /// The client JOIN path — StartClientSession, the bind against a host
+    /// object synchronized from a remote server, the rig on a peer whose
+    /// ServerWorld is null — is NOT covered here, because it cannot be: NGO
+    /// allows one NetworkManager per process, and two peers of an in-scene
+    /// NetworkObject cannot share one loaded scene. It is covered by the
+    /// two-process harness instead: NetTestBuild.BuildCoop builds the
+    /// committed scene and CoopHarnessDriver (-coopMode) drives host and
+    /// joiner over a real socket — the stamped run is in docs/NETCODE.md.
+    /// That run is on-demand, not part of this suite; rerun it when the
+    /// join path or the scene changes.
     /// </summary>
     [TestFixture]
     public class NetworkedGrayboxPlayModeTests

@@ -106,5 +106,52 @@ namespace ContainmentDetail.EditorTools
 
             return summary.result == BuildResult.Succeeded ? 0 : 1;
         }
+
+        /* ------------------------------------------------------------------ *
+         * The co-op JOIN build: the COMMITTED scene, untouched.
+         * ------------------------------------------------------------------ */
+
+        const string CoopScenePath = "Assets/Scenes/GrayboxCoop.unity";
+        const string CoopOutputDirectory = "Build/CoopJoin";
+        const string CoopExecutableName = "ContainmentDetailCoop.exe";
+
+        /// <summary>
+        /// Builds the committed co-op scene as a standalone pair-runner. No
+        /// harness scene is generated and nothing is added to the asset — the
+        /// point is to run the EXACT bytes a player runs, in-scene identity
+        /// hash included; CoopHarnessDriver arms itself from -coopMode on the
+        /// command line. Batchmode entry:
+        /// -executeMethod ContainmentDetail.EditorTools.NetTestBuild.BuildCoop
+        /// </summary>
+        public static void BuildCoop()
+        {
+            int exitCode;
+            try
+            {
+                Directory.CreateDirectory(CoopOutputDirectory);
+                var options = new BuildPlayerOptions
+                {
+                    scenes = new[] { CoopScenePath },
+                    locationPathName = Path.Combine(CoopOutputDirectory, CoopExecutableName),
+                    target = BuildTarget.StandaloneWindows64,
+                    subtarget = (int)StandaloneBuildSubtarget.Player,
+                    options = BuildOptions.Development,
+                };
+
+                var report = BuildPipeline.BuildPlayer(options);
+                var summary = report.summary;
+                Debug.Log($"[build] coop result={summary.result} " +
+                          $"size={summary.totalSize} errors={summary.totalErrors} " +
+                          $"time={summary.totalTime}");
+                exitCode = summary.result == BuildResult.Succeeded ? 0 : 1;
+            }
+            catch (System.Exception error)
+            {
+                Debug.LogError($"[build] coop failed: {error}");
+                exitCode = 1;
+            }
+
+            EditorApplication.Exit(exitCode);
+        }
     }
 }

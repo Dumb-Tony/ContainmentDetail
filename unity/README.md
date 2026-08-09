@@ -76,11 +76,15 @@ replicated snapshots through the same formatter.
 
 Two caveats, stated because papering over them is how netcode lies:
 
-- **The Join click is manual-only for now.** The PlayMode suite drives Host
-  (including loading the committed scene through NGO's real in-scene spawn
-  sweep) but no automated test walks the client join path — NGO allows one
-  `NetworkManager` per process, so that needs the two-process harness or
-  NGO's multi-instance test helpers, neither wired up yet.
+- **The Join click is proven by the two-process harness, on demand.** The
+  PlayMode suite drives Host (including loading the committed scene through
+  NGO's real in-scene spawn sweep); the client half runs over a real socket
+  via `NetTestBuild.BuildCoop` + `CoopHarnessDriver` — the committed scene,
+  byte-identical, with the driver arming itself from `-coopMode` on the
+  command line. The stamped run (bind, session, kit, tablet, extraction
+  round-trip) is in [`../docs/NETCODE.md`](../docs/NETCODE.md). It is a
+  build-and-run, not part of the suite — rerun it when the join path or the
+  scene changes.
 - **Everyone joins on the same committed scene generation.** Regenerating the
   scene mints a new identity for the in-scene NetworkObject (fresh fileIDs
   under the same scene GUID), and peers whose scenes disagree about that

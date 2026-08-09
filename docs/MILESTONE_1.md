@@ -95,11 +95,11 @@ second-player pass: `GrayboxCoop.unity` runs the plant room over the real
 netcode with a Host/Join menu, the first-person rig and tablet bound through
 the same seams the single-player scene uses, session death handing the menu
 back, and the in-scene host's cross-peer identity committed into the asset.
-What remains before calling the milestone closed is polish and an automated
-client-join test (the join path is manual-only today — NGO allows one
-`NetworkManager` per process, and neither the two-process harness nor NGO's
-multi-instance helpers are wired into this scene's bootstrap yet; the gap is
-stated in [`../unity/README.md`](../unity/README.md)).
+The client-join path is proven by the two-process harness — the committed
+scene built standalone, host and joiner over a real socket, the joiner
+binding against the synchronized in-scene host, receiving the session and
+kit, and extracting; the stamped run is in [`NETCODE.md`](NETCODE.md).
+What remains before calling the milestone closed is polish.
 
 ## Test totals
 
