@@ -166,8 +166,18 @@ namespace ContainmentDetail.Runtime.Net
                 Fail("prediction never seeded from snapshots");
                 yield break;
             }
-            Log($"RESULT seeded at {body.x:F2},{body.z:F2} kit={_host.LocalInventory.Count} items");
-            if (_host.LocalInventory.Count == 0) { Fail("no starting kit arrived"); yield break; }
+            // The gate matches the claim: the scene's authored StartingKit is
+            // serialized into this build's own copy of the asset, so the
+            // joiner can state exactly how many items the wire owed it —
+            // "non-empty" would let a half-delivered kit pass.
+            int expectedKit = _host.StartingKit != null ? _host.StartingKit.Length : 0;
+            Log($"RESULT seeded at {body.x:F2},{body.z:F2} " +
+                $"kit={_host.LocalInventory.Count}/{expectedKit} items");
+            if (_host.LocalInventory.Count != expectedKit || expectedKit == 0)
+            {
+                Fail($"kit mismatch: {_host.LocalInventory.Count} arrived, scene authors {expectedKit}");
+                yield break;
+            }
 
             var tablet = FindAnyObjectByType<NetworkedTabletOverlay>();
             string tabletText = tablet != null ? tablet.RenderText() : string.Empty;

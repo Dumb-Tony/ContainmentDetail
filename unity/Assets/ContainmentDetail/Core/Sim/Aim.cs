@@ -38,14 +38,20 @@ namespace ContainmentDetail.Core.Sim
 
     /// <summary>
     /// Accumulates one verb resolution: nearest-in-cone preferred,
-    /// nearest-in-reach as the fallback. Strictly-nearer replaces, so ties
-    /// keep the first candidate offered.
+    /// nearest-in-reach as the fallback. Exact-distance ties break by
+    /// ordinal id within each tier, never by offer order — three of the
+    /// five scans feed this from Dictionary enumeration, whose order is
+    /// removal-history dependent, and the determinism rule is that no
+    /// resolution may depend on it (the review caught the first version
+    /// keeping first-offered, which was exactly that).
     /// </summary>
     public struct AimPick<T> where T : class
     {
         T _inCone;
+        string _inConeId;
         float _inConeDistance;
         T _fallback;
+        string _fallbackId;
         float _fallbackDistance;
 
         public static AimPick<T> WithinReach() => new AimPick<T>
@@ -54,23 +60,27 @@ namespace ContainmentDetail.Core.Sim
             _fallbackDistance = SimConfig.InteractRange,
         };
 
-        public void Offer(T candidate, float distance, bool inCone)
+        public void Offer(T candidate, string id, float distance, bool inCone)
         {
-            if (distance < _fallbackDistance ||
-                (_fallback == null && distance <= _fallbackDistance))
+            if (Wins(distance, id, _fallback, _fallbackDistance, _fallbackId))
             {
                 _fallbackDistance = distance;
+                _fallbackId = id;
                 _fallback = candidate;
             }
 
-            if (inCone &&
-                (distance < _inConeDistance ||
-                 (_inCone == null && distance <= _inConeDistance)))
+            if (inCone && Wins(distance, id, _inCone, _inConeDistance, _inConeId))
             {
                 _inConeDistance = distance;
+                _inConeId = id;
                 _inCone = candidate;
             }
         }
+
+        static bool Wins(float distance, string id, T best, float bestDistance, string bestId) =>
+            distance < bestDistance ||
+            (distance == bestDistance &&
+             (best == null || string.CompareOrdinal(id, bestId) < 0));
 
         public T Best => _inCone ?? _fallback;
     }

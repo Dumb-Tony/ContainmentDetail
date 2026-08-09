@@ -228,16 +228,45 @@ namespace ContainmentDetail.Core.Tests
             world.GiveItem("p1", ItemCatalog.RemoteCamera);
 
             // Deploy places one metre ahead of facing: north first, then
-            // east — two items at identical distance, different bearings.
+            // east. Then STEP BACK south so the east item is strictly
+            // nearer — the review caught the equal-distance version passing
+            // on the tie-break alone, proving nothing about the cone.
             Assert.That(world.Deploy("p1", ItemCatalog.MotionSensor).Ok, Is.True);
             Face(world, "p1", East);
             Assert.That(world.Deploy("p1", ItemCatalog.RemoteCamera).Ok, Is.True);
+            Walk(world, "p1", MathF.PI, 3);
 
             Face(world, "p1", North);
             var faced = world.NearestDeployed("p1");
             Assert.That(faced, Is.Not.Null);
             Assert.That(faced.DefinitionId, Is.EqualTo(ItemCatalog.MotionSensor),
-                "equal distances, different bearings: the faced deployment wins");
+                "the faced-but-farther deployment beats the nearer one off-cone");
+        }
+
+        [Test]
+        public void AimPickBreaksExactTiesByOrdinalIdNeverOfferOrder()
+        {
+            // Three of the five scans feed AimPick from Dictionary
+            // enumeration, whose order is removal-history dependent — the
+            // determinism rule says no resolution may ride on it. Offered
+            // worst-order on purpose: the higher ordinal arrives first.
+            var pick = AimPick<string>.WithinReach();
+            pick.Offer("second", "deployed-2", 1.0f, true);
+            pick.Offer("first", "deployed-1", 1.0f, true);
+            Assert.That(pick.Best, Is.EqualTo("first"),
+                "an exact in-cone tie must resolve by ordinal id, not offer order");
+
+            var fallback = AimPick<string>.WithinReach();
+            fallback.Offer("second", "crate-2", 1.2f, false);
+            fallback.Offer("first", "crate-1", 1.2f, false);
+            Assert.That(fallback.Best, Is.EqualTo("first"),
+                "the fallback tier obeys the same tie law");
+
+            // And the tie law never outranks distance.
+            var nearer = AimPick<string>.WithinReach();
+            nearer.Offer("far-but-low-id", "a-1", 1.5f, true);
+            nearer.Offer("near-but-high-id", "z-9", 0.5f, true);
+            Assert.That(nearer.Best, Is.EqualTo("near-but-high-id"));
         }
 
         [Test]

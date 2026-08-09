@@ -81,8 +81,19 @@ namespace ContainmentDetail.Core.Sim
         public int Tick => _tick;
         public int PlayerCount => _players.Count;
 
+        /// <summary>
+        /// Seats a player — unless the mission is already over. A completed
+        /// mission seats nobody, and returns null to say so: seating a late
+        /// joiner would flip <see cref="MissionComplete"/> back to false,
+        /// un-ending the mission every extracted player already finished
+        /// (and wedging every debrief screen over a world that quietly
+        /// resumed). The caller decides what a refused seat sees — the
+        /// networked host sends the debrief.
+        /// </summary>
         public PlayerState AddPlayer(string id, string name)
         {
+            if (MissionComplete) return null;
+
             var player = new PlayerState
             {
                 Id = id,
@@ -231,7 +242,7 @@ namespace ContainmentDetail.Core.Sim
                 if (pair.Key == id) continue;
                 if (pair.Value.LifeState != PlayerLifeState.Downed) continue;
                 if (DraggedByAnyone(pair.Key)) continue;
-                bodyPick.Offer(pair.Value,
+                bodyPick.Offer(pair.Value, pair.Key,
                     Movement.DistanceXZ(player.Position, pair.Value.Position),
                     Aim.InCone(player.Position, player.Yaw, pair.Value.Position));
             }
@@ -252,7 +263,7 @@ namespace ContainmentDetail.Core.Sim
             {
                 if (crate.HeldBy != null) continue;
                 anyFree = true;
-                pick.Offer(crate,
+                pick.Offer(crate, crate.Id,
                     Movement.DistanceXZ(player.Position, crate.Position),
                     Aim.InCone(player.Position, player.Yaw, crate.Position));
             }
@@ -372,30 +383,13 @@ namespace ContainmentDetail.Core.Sim
 
             StepTreatmentChannels();
 
-            // Carried crates follow their carrier. After all movement, so a
-            // crate never lags a tick behind the player holding it.
-            foreach (var crate in _crates.Values)
-            {
-                if (crate.HeldBy == null) continue;
-
-                if (!_players.TryGetValue(crate.HeldBy, out var carrier))
-                {
-                    // Carrier vanished without a clean removal; drop it in place.
-                    crate.HeldBy = null;
-                    crate.Position = new Vector3(crate.Position.X, 0f, crate.Position.Z);
-                    continue;
-                }
-
-                var forward = Movement.ForwardFromYaw(carrier.Yaw);
-                crate.Position = new Vector3(
-                    carrier.Position.X + forward.X * SimConfig.CarryOffset,
-                    0.6f,
-                    carrier.Position.Z + forward.Z * SimConfig.CarryOffset);
-            }
-
             // Dragged teammates trail their dragger — after all movement,
             // like carried crates, so the body is never a tick behind the
-            // hands pulling it. Clamped to the world like any player.
+            // hands pulling it. Clamped to the world like any player. BEFORE
+            // the crate follow, deliberately: a downed carrier being dragged
+            // still holds their crate, and the crate must ride THIS tick's
+            // body position — the review caught the reversed order making
+            // the adjacent never-lags comment a lie for exactly that player.
             foreach (var pair in _players)
             {
                 var dragger = pair.Value;
@@ -414,6 +408,28 @@ namespace ContainmentDetail.Core.Sim
                     ClampToWorld(dragger.Position.X - back.X * SimConfig.DragOffset),
                     0f,
                     ClampToWorld(dragger.Position.Z - back.Z * SimConfig.DragOffset));
+            }
+
+            // Carried crates follow their carrier. After all movement AND
+            // the drag follow, so a crate never lags a tick behind the
+            // player holding it — even when that player is being dragged.
+            foreach (var crate in _crates.Values)
+            {
+                if (crate.HeldBy == null) continue;
+
+                if (!_players.TryGetValue(crate.HeldBy, out var carrier))
+                {
+                    // Carrier vanished without a clean removal; drop it in place.
+                    crate.HeldBy = null;
+                    crate.Position = new Vector3(crate.Position.X, 0f, crate.Position.Z);
+                    continue;
+                }
+
+                var forward = Movement.ForwardFromYaw(carrier.Yaw);
+                crate.Position = new Vector3(
+                    carrier.Position.X + forward.X * SimConfig.CarryOffset,
+                    0.6f,
+                    carrier.Position.Z + forward.Z * SimConfig.CarryOffset);
             }
 
             // The anomaly steps after all player-driven movement, on this
@@ -530,7 +546,7 @@ namespace ContainmentDetail.Core.Sim
                 var solid = _map.DoorSolidFor(door.Id);
                 var centre = new Vector3(
                     (solid.MinX + solid.MaxX) / 2f, 0f, (solid.MinZ + solid.MaxZ) / 2f);
-                pick.Offer(door,
+                pick.Offer(door, door.Id,
                     Movement.DistanceXZ(player.Position, centre),
                     Aim.InCone(player.Position, player.Yaw, centre));
             }
@@ -560,7 +576,7 @@ namespace ContainmentDetail.Core.Sim
 
             var pick = AimPick<CircuitState>.WithinReach();
             foreach (var circuit in _circuits)
-                pick.Offer(circuit,
+                pick.Offer(circuit, circuit.Id,
                     Movement.DistanceXZ(player.Position, circuit.SwitchPosition),
                     Aim.InCone(player.Position, player.Yaw, circuit.SwitchPosition));
 
@@ -719,13 +735,14 @@ namespace ContainmentDetail.Core.Sim
 
                     // A revived operative stands up out of the drag:
                     // whoever was pulling them lets go — you drag a
-                    // casualty, not a colleague.
+                    // casualty, not a colleague. Through ReleaseDragged like
+                    // every other release, because the trailing point can be
+                    // inside a wall band and an ACTIVE player embedded in a
+                    // solid is refused every move forever — the review found
+                    // this path skipping the guard the other two use.
                     foreach (var pair in _players)
                         if (pair.Value.Dragging == target.Id)
-                        {
-                            pair.Value.Dragging = null;
-                            HealthSystem.Recompute(pair.Value);
-                        }
+                            ReleaseDragged(pair.Value);
 
                     Evidence.Append(
                         new ObservationDraft(
@@ -922,7 +939,7 @@ namespace ContainmentDetail.Core.Sim
 
             var pick = AimPick<DeployedItemState>.WithinReach();
             foreach (var item in _deployed.Values)
-                pick.Offer(item,
+                pick.Offer(item, item.Id,
                     Movement.DistanceXZ(player.Position, item.Position),
                     Aim.InCone(player.Position, player.Yaw, item.Position));
 

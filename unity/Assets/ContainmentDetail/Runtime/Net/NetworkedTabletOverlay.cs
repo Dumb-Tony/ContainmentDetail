@@ -104,15 +104,25 @@ namespace ContainmentDetail.Runtime.Net
 
             builder.AppendLine();
             builder.AppendLine("— MEDICAL —");
-            if (_host.LocalDowned) builder.AppendLine("DOWN — awaiting rescue");
-            builder.AppendLine($"speed {_host.LocalMoveSpeedPct}%");
-            if (_host.LocalConditions.Count == 0)
-                builder.AppendLine("no conditions");
-            foreach (var condition in _host.LocalConditions)
-                builder.AppendLine("  " + TabletFormatter.ConditionLine(
-                    (ConditionKind)condition.Kind,
-                    (ConditionSeverity)condition.Severity,
-                    condition.Stabilized));
+            if (_host.LocalExtracted)
+            {
+                // Off the field: the per-player lines below would repeat the
+                // last IN-field state forever — a drag-extracted casualty's
+                // would read DOWN after the rescue already succeeded.
+                builder.AppendLine("EXTRACTED — recovered from the field");
+            }
+            else
+            {
+                if (_host.LocalDowned) builder.AppendLine("DOWN — awaiting rescue");
+                builder.AppendLine($"speed {_host.LocalMoveSpeedPct}%");
+                if (_host.LocalConditions.Count == 0)
+                    builder.AppendLine("no conditions");
+                foreach (var condition in _host.LocalConditions)
+                    builder.AppendLine("  " + TabletFormatter.ConditionLine(
+                        (ConditionKind)condition.Kind,
+                        (ConditionSeverity)condition.Severity,
+                        condition.Stabilized));
+            }
 
             builder.AppendLine();
             builder.AppendLine("— MISSION —");

@@ -74,6 +74,14 @@ namespace ContainmentDetail.Runtime
                 Cursor.lockState = CursorLockMode.None;
             }
 
+            // Phase H owns the screen: the tablet stows when the debrief
+            // publishes (they draw in the same space and would overprint),
+            // and stays stowed — the report includes everything the tablet
+            // was for.
+            if (_host != null && _host.DebriefText != null &&
+                _tablet != null && _tablet.Visible)
+                _tablet.Toggle();
+
             if (!_extractedHandoff && Input.GetKeyDown(KeyCode.Tab))
             {
                 bool firstPerson = !_firstPersonCamera.enabled;
@@ -207,8 +215,9 @@ namespace ContainmentDetail.Runtime
             GUI.Label(new Rect(12f, 10f, 560f, 460f), builder.ToString());
 
             // A crosshair only while the eye is first-person — and it is
-            // load-bearing now: verbs prefer the target you face, so the
-            // dot names which of two in-reach things you mean.
+            // load-bearing now: verbs prefer targets inside your facing
+            // cone, so the dot indicates roughly what you mean (nearest
+            // in-cone wins; it is a wide cone, not a ray).
             if (_firstPersonCamera != null && _firstPersonCamera.enabled)
                 GUI.Label(new Rect(Screen.width / 2f - 4f, Screen.height / 2f - 8f, 12f, 16f), "·");
         }

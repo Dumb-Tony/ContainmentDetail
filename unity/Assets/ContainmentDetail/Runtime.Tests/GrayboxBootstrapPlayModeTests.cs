@@ -31,6 +31,39 @@ namespace ContainmentDetail.Runtime.Tests
         }
 
         [UnityTest]
+        public IEnumerator TheDebriefOwnsTheScreenAndStowsTheTablet()
+        {
+            _bootstrapObject = new GameObject("Graybox");
+            _bootstrapObject.AddComponent<GrayboxBootstrap>();
+            yield return null;
+            yield return null;
+
+            var host = _bootstrapObject.GetComponentInChildren<WorldHost>();
+            var tablet = _bootstrapObject.GetComponentInChildren<TabletOverlay>();
+
+            // Teleport-extract: the debrief flow is under test here, not the
+            // walk (WorldHostPlayModeTests walks the real ring).
+            var player = host.World.PlayerFor(WorldHost.LocalPlayerId);
+            player.Position = new System.Numerics.Vector3(9.5f, 0f, -9.5f);
+            var result = host.World.Extract(WorldHost.LocalPlayerId);
+            Assert.That(result.Ok, Is.True, $"setup: extraction failed: {result.Reason}");
+
+            float deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && host.DebriefText == null)
+                yield return null;
+            Assert.That(host.DebriefText, Is.Not.Null, "mission complete, no debrief");
+            Assert.That(host.DebriefText, Does.Contain("FIELD DEBRIEF"));
+
+            // Phase H owns the screen: a tablet raised now is stowed by the
+            // bootstrap on the next frame — the panels overprint otherwise.
+            if (!tablet.Visible) tablet.Toggle();
+            yield return null;
+            yield return null;
+            Assert.That(tablet.Visible, Is.False,
+                "the tablet must stow under the debrief");
+        }
+
+        [UnityTest]
         public IEnumerator TheGrayboxSceneBootsPlayable()
         {
             _bootstrapObject = new GameObject("Graybox");

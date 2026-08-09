@@ -116,10 +116,11 @@ What remains before calling the milestone closed is polish.
 
 ## Test totals
 
-184 EditMode + 96 PlayMode = **280 tests**, all headless, all green. Every
+193 EditMode + 97 PlayMode = **290 tests**, all headless, all green. Every
 substantive slice — the anomaly, the injury system, downed/rescue and the
-map, first-person + tablet, and the co-op front door — has been through a
-20+-agent adversarial review (14, 13, 11, 6 and 14 confirmed findings
+map, first-person + tablet, the co-op front door, and the
+debrief/join-harness/aim/drag batch — has been through a 20+-agent
+adversarial review (14, 13, 11, 6, 14 and 23 confirmed findings
 respectively, latent Core bugs among them); every confirmed finding is fixed
 and pinned by a test. Carry encumbrance (GDD 9.2) is closed: a crate carrier
 moves at 75%, min-combined with the injury law through the same replicated

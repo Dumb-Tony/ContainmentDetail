@@ -127,6 +127,7 @@ namespace ContainmentDetail.Runtime.Net
             LocalHazardProximity = 0;
             LocalDowned = false;
             LocalDragging = null;
+            LocalExtracted = false;
             LastAnomaly = default;
             _extractedPlayers.Clear();
             _observations.Clear();
@@ -178,13 +179,30 @@ namespace ContainmentDetail.Runtime.Net
             SessionRpc(_world.Map.Id,
                 RpcTarget.Single(clientId, RpcTargetUse.Temp));
 
-            _world.AddPlayer(id, id);
+            // A completed mission seats nobody (Core refuses — seating a
+            // late joiner would un-end the mission for everyone already
+            // extracted, and every debrief screen would wedge over a world
+            // that quietly resumed). The late joiner gets the report
+            // instead: they arrived at a finished incident, and the debrief
+            // is what a finished incident looks like. The one-shot
+            // NotServer broadcast at completion cannot have reached them —
+            // they were not connected when it fired.
+            if (_world.AddPlayer(id, id) == null)
+            {
+                if (DebriefText != null)
+                    LateDebriefRpc(DebriefText,
+                        RpcTarget.Single(clientId, RpcTargetUse.Temp));
+                return;
+            }
 
             // The starting kit until loadout selection exists (GDD phase B).
             // Granted server-side on join — the client is never asked what it
             // owns, for the same reason it is never asked where it is.
             foreach (var item in startingKit) _world.GiveItem(id, item);
         }
+
+        [Rpc(SendTo.SpecifiedInParams)]
+        void LateDebriefRpc(string text, RpcParams rpcParams = default) => DebriefText = text;
 
         void RemovePlayer(ulong clientId) => _world?.RemovePlayer(PlayerIdFor(clientId));
 
@@ -560,6 +578,16 @@ namespace ContainmentDetail.Runtime.Net
         /// <summary>Teammate this peer is dragging (GDD 9.5), from the last snapshot; null when none.</summary>
         public string LocalDragging { get; private set; }
 
+        /// <summary>
+        /// Whether the local operative has left the field. Computed from the
+        /// replicated extracted list every snapshot — the per-player Local*
+        /// fields freeze at their last in-field values once the player stops
+        /// appearing in snapshots, and a drag-extracted casualty's last
+        /// in-field value was DOWN; this flag is what lets readers say
+        /// "recovered" instead of repeating that forever.
+        /// </summary>
+        public bool LocalExtracted { get; private set; }
+
         /// <summary>Requests the three-second self-treat kneel. The server decides.</summary>
         public void RequestTreatSelf() => TreatSelfRpc();
 
@@ -786,6 +814,13 @@ namespace ContainmentDetail.Runtime.Net
             _extractedPlayers.Clear();
             if (payload.Extracted != null)
                 foreach (var id in payload.Extracted) _extractedPlayers.Add(id.ToString());
+
+            // An extracted local never appears in Players[] again, so their
+            // per-player Local* fields would freeze at the last in-field
+            // values — for a drag-extracted casualty that means DOWN,
+            // forever. Recovered is the truth.
+            LocalExtracted = LocalPlayerId != null && _extractedPlayers.Contains(LocalPlayerId);
+            if (LocalExtracted) LocalDowned = false;
 
             _observations.Clear();
             if (payload.Observations != null) _observations.AddRange(payload.Observations);

@@ -56,6 +56,7 @@ namespace ContainmentDetail.Runtime.Tests
                         Position = new Vector3(1.5f, 0f, -2.25f),
                         Yaw = 1.57f,
                         Carrying = "crate-2",
+                        Dragging = "client-2",
                         AckSeq = 917,
                         Inventory = new FixedString32Bytes[] { "motion-sensor", "trauma-kit" },
                         MoveSpeedPct = 70,
@@ -143,6 +144,10 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(decoded.Players[0].Position, Is.EqualTo(new Vector3(1.5f, 0f, -2.25f)));
             Assert.That(decoded.Players[0].Yaw, Is.EqualTo(1.57f));
             Assert.That(decoded.Players[0].Carrying.ToString(), Is.EqualTo("crate-2"));
+            Assert.That(decoded.Players[0].Dragging.ToString(), Is.EqualTo("client-2"),
+                "the drag slice's one wire field must survive the hand-rolled serializer");
+            Assert.That(decoded.Players[1].Dragging.ToString(), Is.Empty,
+                "an unset Dragging decodes as empty, the not-dragging sentinel");
             Assert.That(decoded.Players[0].AckSeq, Is.EqualTo(917));
             Assert.That(decoded.Players[0].Inventory, Has.Length.EqualTo(2));
             Assert.That(decoded.Players[0].Inventory[0].ToString(), Is.EqualTo("motion-sensor"));

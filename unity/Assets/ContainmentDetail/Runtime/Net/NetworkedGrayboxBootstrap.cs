@@ -102,6 +102,11 @@ namespace ContainmentDetail.Runtime.Net
 
             HandleExtractionHandoff();
 
+            // Phase H owns the screen: the tablet stows when the debrief
+            // arrives and stays stowed — the two panels overprint otherwise.
+            if (host.DebriefText != null && _tablet != null && _tablet.Visible)
+                _tablet.Toggle();
+
             if (!_extractedHandoff && Input.GetKeyDown(KeyCode.Tab))
             {
                 bool firstPerson = !_firstPersonCamera.enabled;

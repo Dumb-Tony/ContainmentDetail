@@ -8,12 +8,12 @@ bar to zero.
 ## Status
 
 Milestone 1 in progress in Unity 6 — its exit criterion ("two players can
-deploy, place a sensor, observe synchronized data, and extract") is covered
-verb by verb; [`docs/MILESTONE_1.md`](docs/MILESTONE_1.md) tracks it honestly,
-including the one remaining stamp.
+deploy, place a sensor, observe synchronized data, and extract") is stamped
+verb by verb, including the client-join run over a real socket;
+[`docs/MILESTONE_1.md`](docs/MILESTONE_1.md) tracks what remains (polish).
 
-**280 tests passing headless** — 184 EditMode covering the rules with no engine
-involved, 96 PlayMode covering the hosts that tick and replicate them and the
+**290 tests passing headless** — 193 EditMode covering the rules with no engine
+involved, 97 PlayMode covering the hosts that tick and replicate them and the
 content loaders that refuse bad files before they become anyone's mission.
 [`unity/README.md`](unity/README.md) explains how to run them and the batchmode
 discipline that makes it reliable. Netcode is measured, not assumed:

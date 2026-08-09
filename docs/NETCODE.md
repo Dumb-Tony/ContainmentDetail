@@ -270,13 +270,18 @@ The stamp, real UDP over loopback, both processes exiting 0:
 JOIN  bound=True (in-scene host synchronized and seams bound)
       serverWorld=null on the client (correct)
       sessionMap=plant-room-b1
-      seeded at 7.50,-7.50 kit=5 items
+      seeded at 7.50,-7.50 kit=5/5 items
       tablet renders the replicated session
       extracted=True (round trip: intent up, snapshots back, verb honoured)
-HOST  joiner=client-1 seated tick=77
-      joiner extracted tick=92
+HOST  joiner=client-1 seated tick=63
+      joiner extracted tick=77
       missionComplete=False with host in the field (correct)
 ```
+
+The kit line is a gate, not a log: the driver compares what arrived
+against the scene's own authored StartingKit length (the four-slice
+review caught the first version passing on "non-empty", which would have
+let a half-delivered kit through).
 
 Every line is one of the review's unexercised claims, now exercised: the
 committed identity soft-syncs (`bound=True` is impossible without the hash

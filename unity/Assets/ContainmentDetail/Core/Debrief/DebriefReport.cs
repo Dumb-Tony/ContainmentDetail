@@ -80,7 +80,13 @@ namespace ContainmentDetail.Core.Debrief
 
     /// <summary>
     /// GDD 6.1 Phase H: "The report grades outcomes, identifies pivotal
-    /// events, records discoveries." Built server-side at mission end from
+    /// events, records discoveries, applies injuries and losses, and
+    /// updates the site." The graybox implements the first three clauses;
+    /// applying injuries/losses forward and updating the site are
+    /// Milestone-2 persistence — there is no campaign state to write to
+    /// yet, and this report is where that work will attach.
+    ///
+    /// Built server-side at mission end from
     /// what the simulation actually recorded — the evidence ledger WITH its
     /// provenance (the debrief is the one reader allowed the answer key,
     /// because the mission is over and explaining how the operation unfolded
@@ -124,23 +130,50 @@ namespace ContainmentDetail.Core.Debrief
         {
             var records = world.Evidence.SnapshotAll();
 
-            // Tallies straight off the ledger. Injuries and treatments are
-            // counted as EVENTS, not as end-state conditions — extraction
-            // removes the player and their conditions with them, but the
-            // ledger does not forget (GDD: "the debrief remembered what
-            // happened").
+            // Tallies straight off the ledger — extraction removes the player
+            // and their conditions with them, but the ledger does not forget.
+            //
+            // "Untreated" is paired PER VICTIM, not by subtracting event
+            // counts: the emitters are not 1:1 (one contact appends one
+            // InjurySustained record per applied condition — the shipped
+            // chill-contact applies two — while one completed kneel appends a
+            // single TreatmentApplied that stabilizes EVERYTHING the target
+            // carries). An injury is handled if its victim received any
+            // treatment at that tick or later; counting events against each
+            // other graded every genuinely treated run Costly, which the
+            // review caught because no test drove the real emitters.
             int injuries = 0, treatments = 0, confirmed = 0, shaky = 0;
             var channels = new HashSet<string>();
+            var injuryTicks = new Dictionary<string, List<int>>();
+            var lastTreatmentTick = new Dictionary<string, int>();
             foreach (var record in records)
             {
-                if (record.Kind == ObservationKind.InjurySustained) injuries++;
-                if (record.Kind == ObservationKind.TreatmentApplied) treatments++;
+                if (record.Kind == ObservationKind.InjurySustained)
+                {
+                    injuries++;
+                    if (!injuryTicks.TryGetValue(record.SourceId, out var ticks))
+                        injuryTicks[record.SourceId] = ticks = new List<int>();
+                    ticks.Add(record.Tick);
+                }
+                if (record.Kind == ObservationKind.TreatmentApplied)
+                {
+                    treatments++;
+                    lastTreatmentTick[record.SourceId] = record.Tick;
+                }
                 if (record.Reliability == Reliability.Confirmed) confirmed++;
                 if (record.Reliability == Reliability.Disputed ||
                     record.Reliability == Reliability.Unreliable) shaky++;
                 channels.Add(record.ChannelId);
             }
-            int untreated = injuries > treatments ? injuries - treatments : 0;
+
+            int untreated = 0;
+            foreach (var pair in injuryTicks)
+            {
+                bool treated = lastTreatmentTick.TryGetValue(pair.Key, out int treatTick);
+                foreach (int injuryTick in pair.Value)
+                    if (!treated || treatTick < injuryTick) untreated++;
+            }
+            int handled = injuries - untreated;
 
             // Custody, from the anomaly's own record.
             bool anomalyPresent = world.Anomaly != null;
@@ -174,7 +207,7 @@ namespace ContainmentDetail.Core.Debrief
 
             var dimensions = BuildDimensions(
                 world, anomalyPresent, custody, custodyTick, injuries,
-                treatments, untreated, records.Count, confirmed, shaky,
+                treatments, handled, untreated, records.Count, confirmed, shaky,
                 channels.Count, abandoned, inField, downed);
 
             var timeline = BuildTimeline(world, records);
@@ -206,7 +239,7 @@ namespace ContainmentDetail.Core.Debrief
 
         static IReadOnlyList<DebriefDimension> BuildDimensions(
             WorldState world, bool anomalyPresent, bool custody, int custodyTick,
-            int injuries, int treatments, int untreated,
+            int injuries, int treatments, int handled, int untreated,
             int recordCount, int confirmed, int shaky, int channelCount,
             List<string> abandoned, int inField, int downed)
         {
@@ -233,7 +266,7 @@ namespace ContainmentDetail.Core.Debrief
                 : DimensionVerdict.Clean;
             string survivalFact = inField > 0
                 ? $"{world.Extracted.Count} extracted; {inField} still in the field ({downed} down)"
-                : $"{world.Extracted.Count} extracted; {injuries} injuries sustained, {treatments} treated";
+                : $"{world.Extracted.Count} extracted; {injuries} injuries sustained, {handled} treated";
             dimensions.Add(new DebriefDimension("personnel survival", survival, survivalFact));
 
             dimensions.Add(new DebriefDimension("civilian outcome",

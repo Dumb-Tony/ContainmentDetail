@@ -44,11 +44,25 @@ namespace ContainmentDetail.Core.Debrief
             builder.AppendLine("— HOW IT UNFOLDED —");
             if (report.Timeline.Count == 0)
                 builder.AppendLine("nothing was recorded. that is itself a finding.");
-            foreach (var entry in report.Timeline)
-                builder.AppendLine($"{Clock(entry.Tick),-8} {EventLine(entry)}");
+
+            // The panel that draws this is a fixed box with no scrolling, and
+            // a long incident logs more events than it can hold — the tail
+            // (the extractions, the ending) is the part that must never be
+            // clipped. Same bargain the tablet makes with its evidence list:
+            // say how much is elided, show the most recent.
+            int first = report.Timeline.Count > VisibleEvents
+                ? report.Timeline.Count - VisibleEvents
+                : 0;
+            if (first > 0) builder.AppendLine($"… {first} earlier events");
+            for (int i = first; i < report.Timeline.Count; i++)
+                builder.AppendLine(
+                    $"{Clock(report.Timeline[i].Tick),-8} {EventLine(report.Timeline[i])}");
 
             return builder.ToString();
         }
+
+        /// <summary>Timeline rows the debrief panel can actually hold.</summary>
+        const int VisibleEvents = 18;
 
         static string AssessmentWord(DebriefAssessment assessment) => assessment switch
         {

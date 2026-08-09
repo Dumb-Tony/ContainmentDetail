@@ -355,6 +355,24 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(overhead.enabled, Is.True, "the map table takes over");
             Assert.That(Cursor.lockState, Is.EqualTo(CursorLockMode.None),
                 "an extracted player gets their cursor back");
+
+            // Off the field, the tablet's medical section says recovered —
+            // the per-player fields freeze once the player leaves snapshots,
+            // and a drag-extracted casualty's would otherwise read DOWN
+            // forever after the rescue succeeded.
+            Assert.That(host.LocalExtracted, Is.True);
+            var tablet = _bootstrapObject.GetComponent<NetworkedTabletOverlay>();
+            string medical = tablet.RenderText();
+            Assert.That(medical, Does.Contain("EXTRACTED — recovered from the field"));
+            Assert.That(medical, Does.Not.Contain("DOWN — awaiting rescue"));
+
+            // And Phase H owns the screen: a tablet raised after the debrief
+            // publishes is stowed by the next frame.
+            if (!tablet.Visible) tablet.Toggle();
+            yield return null;
+            yield return null;
+            Assert.That(tablet.Visible, Is.False,
+                "the tablet must stow under the debrief — the panels overprint");
         }
     }
 }

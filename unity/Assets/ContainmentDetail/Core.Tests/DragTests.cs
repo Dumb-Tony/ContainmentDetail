@@ -99,14 +99,16 @@ namespace ContainmentDetail.Core.Tests
             world.AddPlayer("p1", "rescuer");
             world.AddPlayer("p2", "casualty");
 
-            // The casualty lies at (3, 1); crate-1 sits at (3, 2). The
-            // rescuer stands south of both, facing north — both in reach,
-            // both in the cone, the crate even nearer to the spawn walk. E
-            // must mean rescue.
-            WalkTo(world, "p2", new Vector3(3f, 0f, 1f));
+            // The DISCRIMINATING arrangement (the review caught the first
+            // version placing the casualty nearer, which any rank-free
+            // nearest-wins merge would also pass): the rescuer stands north
+            // of crate-1 facing south, the CRATE at 0.6m and the casualty
+            // beyond it at 1.7m — both in reach, both in the cone, the box
+            // strictly nearer. E must still mean rescue.
+            WalkTo(world, "p2", new Vector3(3f, 0f, 0.9f));
             Down(world, "p2");
-            WalkTo(world, "p1", new Vector3(3f, 0f, 0.4f));
-            Face(world, "p1", 0f);
+            WalkTo(world, "p1", new Vector3(3f, 0f, 2.6f));
+            Face(world, "p1", MathF.PI);
 
             var result = world.Interact("p1");
 
@@ -114,7 +116,7 @@ namespace ContainmentDetail.Core.Tests
             Assert.That(result.Reason, Is.EqualTo("dragging p2"));
             Assert.That(world.PlayerFor("p1").Dragging, Is.EqualTo("p2"));
             Assert.That(world.PlayerFor("p1").Carrying, Is.Null,
-                "the crate waits while there is a person on the floor");
+                "the crate is nearer AND faced, and it still waits — rank, not distance");
         }
 
         [Test]
@@ -295,6 +297,98 @@ namespace ContainmentDetail.Core.Tests
             Assert.That(world.PlayerFor("p3").Dragging, Is.Null,
                 "a casualty already in someone's grip is not a candidate");
             Assert.That(second.Reason, Does.Not.StartWith("dragging"));
+        }
+
+        [Test]
+        public void AReviveInAWallBandStandsTheCasualtyUpClear()
+        {
+            // The review's sharpest drag finding: the revive release skipped
+            // ReleaseDragged's geometry guard, and an ACTIVE player standing
+            // inside a solid is refused every move forever — untreatable,
+            // undraggable, mission permanently incompletable. The trail
+            // point sits in the arena door band when the dragger stands just
+            // north of it facing north; the medic kneels from the south.
+            var world = new WorldState();
+            world.AddPlayer("p1", "rescuer");
+            world.AddPlayer("p2", "casualty");
+            var medic = world.AddPlayer("p3", "medic");
+            world.GiveItem("p3", ItemCatalog.TraumaKit);
+            Down(world, "p2");
+            Face(world, "p1", 0f);
+            Assert.That(world.Interact("p1").Reason, Is.EqualTo("dragging p2"));
+
+            // Park the dragger just north of the arena door band
+            // (Aabb.Centred(8.5, 8, 1.5, 0.4): z 7.8..8.2), facing north, so
+            // the 0.7m trail lands INSIDE the solid — placed directly, like
+            // ReleaseGuardsTheBodyOutOfGeometry, because the guard is what
+            // is under test, not the walk that gets you there.
+            world.PlayerFor("p1").Position = new Vector3(8.5f, 0f, 8.62f);
+            Face(world, "p1", 0f);
+            var body = world.PlayerFor("p2");
+            Assert.That(body.Position.Z, Is.InRange(7.8f, 8.2f),
+                "setup: the trail point must sit inside the door band");
+
+            // The medic kneels from the south side of the band.
+            medic.Position = new Vector3(8.5f, 0f, 7.15f);
+            Assert.That(world.BeginTreat("p3", "p2").Ok, Is.True, "setup: kneel refused");
+            for (int i = 0; i < SimConfig.TreatChannelTicks + 2; i++) world.Step(Dt);
+
+            Assert.That(body.LifeState, Is.EqualTo(PlayerLifeState.Active),
+                "setup: the kneel never completed");
+            Assert.That(world.PlayerFor("p1").Dragging, Is.Null);
+
+            var dragger = world.PlayerFor("p1");
+            Assert.That(body.Position.X, Is.EqualTo(dragger.Position.X).Within(1e-3f),
+                "a revive in geometry stands the casualty up at the dragger's feet");
+            Assert.That(body.Position.Z, Is.EqualTo(dragger.Position.Z).Within(1e-3f));
+
+            // And the stood-up operative can actually walk.
+            float before = body.Position.Z;
+            for (int i = 0; i < 10; i++)
+            {
+                world.SetInput("p2", new InputCommand(++_seq, 0f, 1f, 0f));
+                world.Step(Dt);
+            }
+            Assert.That(body.Position.Z, Is.GreaterThan(before + 0.5f),
+                "revived clear of the band means revived able to move");
+        }
+
+        [Test]
+        public void ADraggedCarriersCrateRidesThisTicksBody()
+        {
+            // The follow order is drag THEN crates, so a downed carrier's
+            // crate is positioned from the body's position THIS tick — the
+            // review caught the reversed order making the crate lag a tick
+            // behind the body dragging it past.
+            var world = new WorldState();
+            world.AddPlayer("p1", "rescuer");
+            var carrier = world.AddPlayer("p2", "casualty");
+
+            WalkTo(world, "p2", new Vector3(3f, 0f, 1.5f));
+            Assert.That(world.Interact("p2").Reason, Is.EqualTo("grabbed"));
+            Down(world, "p2");
+
+            WalkTo(world, "p1", new Vector3(3f, 0f, 1.2f));
+            Face(world, "p1", 0f);
+            Assert.That(world.Interact("p1").Reason, Is.EqualTo("dragging p2"));
+
+            for (int i = 0; i < 15; i++)
+            {
+                world.SetInput("p1", new InputCommand(++_seq, 0f, 1f, 0f));
+                world.Step(Dt);
+            }
+
+            CrateState held = null;
+            foreach (var crate in world.Snapshot().Crates)
+                if (crate.HeldBy == "p2") held = crate;
+            Assert.That(held, Is.Not.Null, "setup: the downed carrier lost the crate");
+
+            var bodyForward = Movement.ForwardFromYaw(carrier.Yaw);
+            Assert.That(held.Position.X,
+                Is.EqualTo(carrier.Position.X + bodyForward.X * SimConfig.CarryOffset).Within(1e-3f),
+                "the crate must ride THIS tick's body position, not last tick's");
+            Assert.That(held.Position.Z,
+                Is.EqualTo(carrier.Position.Z + bodyForward.Z * SimConfig.CarryOffset).Within(1e-3f));
         }
 
         [Test]
