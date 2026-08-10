@@ -104,6 +104,8 @@ namespace ContainmentDetail.Runtime
                 if (player.LifeState == PlayerLifeState.Downed)
                     builder.AppendLine("DOWN — awaiting rescue");
                 builder.AppendLine($"speed {player.MoveSpeedPct}%");
+                builder.AppendLine(
+                    $"stress {player.StressPct}% ({StressSystem.BandWord(player.StressPct)})");
                 if (player.Conditions.Count == 0)
                     builder.AppendLine("no conditions");
                 foreach (var condition in player.Conditions)

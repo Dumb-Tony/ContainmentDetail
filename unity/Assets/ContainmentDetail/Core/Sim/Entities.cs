@@ -80,6 +80,15 @@ namespace ContainmentDetail.Core.Sim
         /// </summary>
         public PlayerLifeState LifeState = PlayerLifeState.Active;
 
+        /// <summary>
+        /// GDD 9.4, quantized for the wire like the speed law. Written only
+        /// by <see cref="StressSystem"/> each tick from the accumulator.
+        /// </summary>
+        public byte StressPct;
+
+        /// <summary>Server-private stress accumulator; the byte is its rounding.</summary>
+        public float StressAccumulator;
+
         /// <summary>Treatment channel target, or null. Server-private; never replicated.</summary>
         public string TreatingTargetId;
 
@@ -103,6 +112,7 @@ namespace ContainmentDetail.Core.Sim
             Dragging = Dragging,
             MoveSpeedPct = MoveSpeedPct,
             LifeState = LifeState,
+            StressPct = StressPct,
         };
     }
 

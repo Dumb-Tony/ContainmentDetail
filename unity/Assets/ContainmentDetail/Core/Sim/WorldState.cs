@@ -460,6 +460,11 @@ namespace ContainmentDetail.Core.Sim
                 }
             }
 
+            // Stress ticks after contacts have applied, so a landed contact
+            // spikes on the tick it landed (GDD 9.4). Reads everything,
+            // slows nothing — the restraint is structural.
+            StressSystem.Step(_players, _anomaly, _circuits, _deployed, _map);
+
             // Sensors observe the tick's final positions, after movement,
             // carried-object follow AND the anomaly have all settled — an
             // anomaly drifting through a sensor's radius is a mover like any
@@ -631,7 +636,10 @@ namespace ContainmentDetail.Core.Sim
                 return new InteractResult(false, "nothing to stabilize");
 
             medic.TreatingTargetId = targetId;
-            medic.TreatTicksRemaining = SimConfig.TreatChannelTicks;
+            // A shaken medic's hands take longer (GDD 9.4 "reduced fine
+            // motor steadiness") — banded at channel START, stepwise like
+            // every quantized law.
+            medic.TreatTicksRemaining = StressSystem.TreatChannelTicksFor(medic);
             return new InteractResult(true, "treating");
         }
 
@@ -732,6 +740,9 @@ namespace ContainmentDetail.Core.Sim
                 {
                     HealthSystem.Revive(target);
                     medic.Inventory.Remove(ItemCatalog.TraumaKit);
+
+                    // Being cared for is relief (GDD 9.4 "medical support").
+                    StressSystem.Relieve(target, SimConfig.StressTreatRelief);
 
                     // A revived operative stands up out of the drag:
                     // whoever was pulling them lets go — you drag a

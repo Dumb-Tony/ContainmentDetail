@@ -168,6 +168,8 @@ namespace ContainmentDetail.Runtime.Tests
                 "the tablet carries the evidence scaffold");
             Assert.That(text, Does.Contain("speed 100%"),
                 "the tablet reads the local operative's replicated speed");
+            Assert.That(text, Does.Contain("stress"),
+                "the tablet reads the replicated stress byte (GDD 9.4)");
         }
 
         [UnityTest]

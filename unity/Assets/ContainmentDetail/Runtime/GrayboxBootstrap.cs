@@ -197,6 +197,8 @@ namespace ContainmentDetail.Runtime
                         $"Dragging: {player.Dragging} (drag law {SimConfig.DragSpeedPct}%) — E releases, X in the ring extracts them first");
 
                 builder.AppendLine($"Speed: {player.MoveSpeedPct}%");
+                builder.AppendLine(
+                    $"Stress: {player.StressPct}% ({ContainmentDetail.Core.Sim.StressSystem.BandWord(player.StressPct)})");
                 foreach (var condition in player.Conditions)
                     builder.AppendLine(
                         $"  {condition.Kind} {condition.Severity}{(condition.Stabilized ? " (stabilized)" : "")}");

@@ -144,6 +144,52 @@ namespace ContainmentDetail.Core.Sim
         /// <summary>Treatment channel: three seconds of kneeling, tick-counted (GDD 20.4).</summary>
         public const int TreatChannelTicks = 90;
 
+        /* ---------------------------------------------------------------- *
+         * Stress (GDD 9.4) — a restrained feedback system, not a sanity
+         * meter. Rates are per SECOND of simulated time (multiplied by
+         * TickSeconds at the accumulator); they are authored so darkness
+         * alone reaches "elevated" in about two minutes — the restore-
+         * utilities beat is the first relief — and nothing but sustained
+         * exposure plus injury plus isolation approaches the ceiling.
+         * ---------------------------------------------------------------- */
+
+        /// <summary>No teammate within this range is isolation (squads only).</summary>
+        public const float StressIsolationRadius = 12f;
+
+        /// <summary>A teammate this close doubles recovery — regrouping (GDD 9.4).</summary>
+        public const float StressRegroupRadius = 6f;
+
+        /// <summary>A deployed floodlight lights this far: local darkness relief.</summary>
+        public const float StressFloodlightLightRadius = 5f;
+
+        public const float StressDarknessPerSecond = 0.4f;
+        public const float StressIsolationPerSecond = 0.6f;
+        public const float StressInjuryPerSecond = 0.8f;
+        public const float StressExposurePerSecond = 1.5f;
+
+        /// <summary>A landed contact is terrifying: instant, once per contact record.</summary>
+        public const float StressContactSpike = 25f;
+
+        /// <summary>Recovery per second when no source is pushing.</summary>
+        public const float StressRecoverPerSecond = 1.2f;
+
+        /// <summary>Regrouped or in the extraction ring: recovery runs at double.</summary>
+        public const float StressSafeRecoverMultiplier = 2f;
+
+        /// <summary>Being treated is being cared for: instant relief on kneel completion.</summary>
+        public const float StressTreatRelief = 20f;
+
+        /// <summary>Band thresholds: below Elevated is calm.</summary>
+        public const byte StressElevatedPct = 40;
+        public const byte StressHighPct = 70;
+
+        /// <summary>
+        /// The one mechanical effect (GDD 9.4 "reduced fine motor
+        /// steadiness"): a HIGH-band medic's kneel channel runs half again
+        /// as long. Stepwise by band, like every replicated law — no ramps.
+        /// </summary>
+        public const int ShakenTreatChannelTicks = 135;
+
         /// <summary>Move intent above this cancels a treatment channel.</summary>
         public const float TreatStillnessDeadzone = 0.1f;
 

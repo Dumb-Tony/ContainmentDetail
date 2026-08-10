@@ -230,7 +230,8 @@ namespace ContainmentDetail.Runtime.Net
                 builder.AppendLine("Mouse look (click to capture, Esc to release)   WASD move   Tab overhead map");
                 builder.AppendLine("Q tablet   E grab   1-6 deploy   R retrieve   T door   G switch   H treat   X extract");
                 builder.AppendLine();
-                builder.AppendLine($"speed {host.LocalMoveSpeedPct}%" + (host.LocalDowned ? "   DOWN" : ""));
+                builder.AppendLine($"speed {host.LocalMoveSpeedPct}%" + (host.LocalDowned ? "   DOWN" : "") +
+                    $"   stress {host.LocalStressPct}% ({Core.Sim.StressSystem.BandWord(host.LocalStressPct)})");
                 if (host.LocalDragging != null)
                     builder.AppendLine(
                         $"dragging {host.LocalDragging} — E releases, X in the ring extracts them first");

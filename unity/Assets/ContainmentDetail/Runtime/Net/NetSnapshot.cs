@@ -46,6 +46,9 @@ namespace ContainmentDetail.Runtime.Net
         /// <summary>Downed teammate this player is dragging; empty when none (GDD 9.5).</summary>
         public FixedString32Bytes Dragging;
 
+        /// <summary>GDD 9.4, quantized at the source like the speed law.</summary>
+        public byte StressPct;
+
         /// <summary>
         /// Newest input this player's client had applied as of this snapshot.
         ///
@@ -92,6 +95,7 @@ namespace ContainmentDetail.Runtime.Net
             serializer.SerializeValue(ref Yaw);
             serializer.SerializeValue(ref Carrying);
             serializer.SerializeValue(ref Dragging);
+            serializer.SerializeValue(ref StressPct);
             serializer.SerializeValue(ref AckSeq);
 
             int itemCount = Inventory?.Length ?? 0;

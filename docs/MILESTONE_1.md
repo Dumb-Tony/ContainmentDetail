@@ -51,6 +51,20 @@ agreeing across the wire is the criterion demonstrated end to end.
   vulnerable. Replication is gated by thermal-imager coverage: no carrier in
   range, and its position never crosses the wire. It trips motion sensors like
   any other mover — subject identity stays in server-side provenance.
+- **Stress (GDD 9.4, seeded ahead of Milestone 2)** — a restrained
+  feedback meter, one quantized byte on the wire like the speed law. The
+  GDD's own sources, hooked to systems that exist: darkness while the
+  site is unpowered (suppressed inside a deployed floodlight's glow —
+  restoring the circuit is the first relief), isolation when a squad
+  splits past 12m (squads only; solo is not punished), unstabilized
+  injury, the hunter inside the body-tell range, and a spike per landed
+  contact. Relief per the GDD too: calm recovery doubled by regrouping or
+  the extraction ring, treatment relieving the treated. Exactly ONE
+  mechanical effect — a HIGH-band medic's kneel runs half again as long
+  ("reduced fine motor steadiness") — and the restraint is pinned by
+  absence: stress never slows movement and never touches the evidence
+  ledger. Breathing audio, delayed callouts and peripheral presentation
+  are stated sockets; there is no audio system to hang them on yet.
 - **The field debrief (GDD 6.1 Phase H, seeded ahead of Milestone 2)** —
   mission completion replaces the HUD with the report on both transports:
   GDD 6.4's dimensions (graded where graybox systems exist, `NOT ASSESSED`
@@ -116,7 +130,7 @@ What remains before calling the milestone closed is polish.
 
 ## Test totals
 
-193 EditMode + 97 PlayMode = **290 tests**, all headless, all green. Every
+207 EditMode + 97 PlayMode = **304 tests**, all headless, all green. Every
 substantive slice — the anomaly, the injury system, downed/rescue and the
 map, first-person + tablet, the co-op front door, and the
 debrief/join-harness/aim/drag batch — has been through a 20+-agent

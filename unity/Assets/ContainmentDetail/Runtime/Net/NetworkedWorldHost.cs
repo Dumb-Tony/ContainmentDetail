@@ -128,6 +128,7 @@ namespace ContainmentDetail.Runtime.Net
             LocalDowned = false;
             LocalDragging = null;
             LocalExtracted = false;
+            LocalStressPct = 0;
             LastAnomaly = default;
             _extractedPlayers.Clear();
             _observations.Clear();
@@ -324,6 +325,7 @@ namespace ContainmentDetail.Runtime.Net
                     Yaw = p.Yaw,
                     Carrying = p.Carrying ?? string.Empty,
                     Dragging = p.Dragging ?? string.Empty,
+                    StressPct = p.StressPct,
                     AckSeq = _world.AckFor(p.Id),
                     Inventory = carried,
                     MoveSpeedPct = p.MoveSpeedPct,
@@ -574,6 +576,9 @@ namespace ContainmentDetail.Runtime.Net
 
         /// <summary>Whether the local player is down (GDD 9.5), from the last snapshot.</summary>
         public bool LocalDowned { get; private set; }
+
+        /// <summary>The local operative's stress (GDD 9.4), from the last snapshot.</summary>
+        public byte LocalStressPct { get; private set; }
 
         /// <summary>Teammate this peer is dragging (GDD 9.5), from the last snapshot; null when none.</summary>
         public string LocalDragging { get; private set; }
@@ -873,6 +878,7 @@ namespace ContainmentDetail.Runtime.Net
                         LocalMoveSpeedPct = p.MoveSpeedPct;
                         LocalHazardProximity = p.HazardProximity;
                         LocalDowned = p.LifeState == 1;
+                        LocalStressPct = p.StressPct;
                         string dragging = p.Dragging.ToString();
                         LocalDragging = dragging.Length > 0 ? dragging : null;
                     }

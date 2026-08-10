@@ -115,6 +115,8 @@ namespace ContainmentDetail.Runtime.Net
             {
                 if (_host.LocalDowned) builder.AppendLine("DOWN — awaiting rescue");
                 builder.AppendLine($"speed {_host.LocalMoveSpeedPct}%");
+                builder.AppendLine(
+                    $"stress {_host.LocalStressPct}% ({StressSystem.BandWord(_host.LocalStressPct)})");
                 if (_host.LocalConditions.Count == 0)
                     builder.AppendLine("no conditions");
                 foreach (var condition in _host.LocalConditions)

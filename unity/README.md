@@ -42,7 +42,7 @@ Two suites. EditMode covers `Core` with no engine involved; PlayMode covers
 "/c/Program Files/Unity/Hub/Editor/6000.5.4f1/Editor/Unity.exe" -runTests -batchmode -nographics -projectPath . -testPlatform PlayMode -testResults play.xml -logFile play.log
 ```
 
-Current: **193 EditMode** (~3s) and **97 PlayMode** (~45s).
+Current: **207 EditMode** (~3s) and **97 PlayMode** (~45s).
 
 ## Playing it
 
@@ -64,6 +64,10 @@ server-resolved from your yaw — facing narrows choice, never extends
 reach, and inside the cone nearest still wins). A downed teammate outranks a crate
 on E — E drags them (55% speed, the body trails behind you), E again
 releases, and X in the extraction ring sends the casualty through first.
+The HUD's stress line (GDD 9.4) climbs in the unpowered dark, when the
+squad splits up, when you are hurt, and when the draught is close;
+restore power, regroup, treat and it recovers. At HIGH, a medic's kneel
+takes half again as long — that is stress's only mechanical tooth.
 Extracting hands you the overhead map table, and the mission completing
 replaces the HUD with the field debrief — the Phase H report, graded on
 GDD 6.4's dimensions with the operation's pivotal events on the mission
