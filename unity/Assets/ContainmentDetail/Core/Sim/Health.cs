@@ -177,6 +177,15 @@ namespace ContainmentDetail.Core.Sim
                     : SimConfig.ClampedContactPressureDelta);
 
                 Recompute(player);
+
+                // The spike lives where contacts LAND, not in the stress
+                // tick: the downed-victim skip above already bounds it (a
+                // body being camped never accrues terror), and the contact
+                // that DOWNS a victim still spikes — they go down scared,
+                // and wake that way. The review caught the spike loop in
+                // StressSystem running after its own downed skip, silently
+                // losing exactly the downing contact.
+                StressSystem.Spike(player);
             }
         }
 

@@ -147,10 +147,13 @@ namespace ContainmentDetail.Core.Sim
         /* ---------------------------------------------------------------- *
          * Stress (GDD 9.4) — a restrained feedback system, not a sanity
          * meter. Rates are per SECOND of simulated time (multiplied by
-         * TickSeconds at the accumulator); they are authored so darkness
-         * alone reaches "elevated" in about two minutes — the restore-
-         * utilities beat is the first relief — and nothing but sustained
-         * exposure plus injury plus isolation approaches the ceiling.
+         * TickSeconds at the accumulator). The honest arithmetic, since a
+         * comment once rounded it flattering: darkness alone (0.4/s)
+         * reaches Elevated (40) at 100s and the 100 ceiling at 250s;
+         * isolation alone at ~167s; injury alone at 125s. No lone source is
+         * capped short of the ceiling — the clamp is the only cap — but the
+         * restore-utilities beat killing darkness inside the first two
+         * minutes is what keeps a competent squad off it.
          * ---------------------------------------------------------------- */
 
         /// <summary>No teammate within this range is isolation (squads only).</summary>

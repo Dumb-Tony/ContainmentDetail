@@ -168,8 +168,21 @@ namespace ContainmentDetail.Runtime.Tests
                 "the tablet carries the evidence scaffold");
             Assert.That(text, Does.Contain("speed 100%"),
                 "the tablet reads the local operative's replicated speed");
-            Assert.That(text, Does.Contain("stress"),
-                "the tablet reads the replicated stress byte (GDD 9.4)");
+
+            // The stress byte's whole replication chain, pinned end to end:
+            // seed the SERVER's player, wait for the broadcast to mirror it
+            // into LocalStressPct, and require the tablet to print the band
+            // that value produces. The review caught the first assert
+            // passing on the substring "stress" with the mirror broken.
+            ContainmentDetail.Core.Sim.StressSystem.Seed(
+                host.ServerWorld.PlayerFor(host.LocalPlayerId), 55);
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && host.LocalStressPct < 55)
+                yield return null;
+            Assert.That((int)host.LocalStressPct, Is.InRange(55, 62),
+                "the seeded stress byte must cross broadcast and apply");
+            Assert.That(tablet.RenderText(), Does.Contain("(elevated)"),
+                "the tablet prints the band the replicated byte produces");
         }
 
         [UnityTest]

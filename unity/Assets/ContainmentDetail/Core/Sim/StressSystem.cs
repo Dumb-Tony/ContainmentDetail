@@ -32,6 +32,13 @@ namespace ContainmentDetail.Core.Sim
     /// Breathing audio, delayed callouts and peripheral presentation are
     /// presentation-layer sockets; there is no audio system to hang them on
     /// yet, and saying so beats faking them.
+    ///
+    /// Two GDD 9.4 clauses are OPEN SOCKETS, not covered: "anomalous
+    /// effects" as a source beyond direct exposure (no authored anomaly has
+    /// one yet — a future capability can call <see cref="Spike"/> or add a
+    /// rate), and "anomaly-specific countermeasures" as bespoke relief
+    /// (today containment or banking ends the exposure source, which is the
+    /// implicit version; a dedicated hook waits for content that needs it).
     /// </summary>
     public static class StressSystem
     {
@@ -73,15 +80,32 @@ namespace ContainmentDetail.Core.Sim
         }
 
         /// <summary>
-        /// One tick for every standing player. Runs after contacts have
-        /// applied, so a landed contact spikes on the tick it landed.
+        /// The landed-contact spike, called by HealthSystem where contacts
+        /// actually land — after its downed-victim skip, so a camped body
+        /// never accrues terror, and the contact that DOWNS a victim still
+        /// counts: they go down scared, and wake that way.
+        /// </summary>
+        public static void Spike(PlayerState player)
+        {
+            player.StressAccumulator += SimConfig.StressContactSpike;
+            if (player.StressAccumulator > 100f) player.StressAccumulator = 100f;
+            player.StressPct = (byte)(player.StressAccumulator + 0.5f);
+        }
+
+        /// <summary>
+        /// One tick for every standing player. Contact spikes live in
+        /// <see cref="HealthSystem.ApplyContacts"/>, where contacts land —
+        /// that placement is what lets the contact that DOWNS a victim
+        /// still spike (this loop skips the downed, and the review caught
+        /// the spike silently dying with them).
         /// </summary>
         public static void Step(
             Dictionary<string, PlayerState> players,
             AnomalySystem anomaly,
             List<CircuitState> circuits,
             Dictionary<string, DeployedItemState> deployed,
-            MapDefinition map)
+            MapDefinition map,
+            bool hadSquad)
         {
             bool anyPower = false;
             foreach (var circuit in circuits)
@@ -105,7 +129,13 @@ namespace ContainmentDetail.Core.Sim
                     pushed = true;
                 }
 
-                if (players.Count > 1 && !TeammateWithin(
+                // Sticky: a mission that EVER had a squad keeps the source —
+                // the live count would read the last teammate extracting (or
+                // disconnecting) as relief, shutting isolation off at the
+                // moment of maximum abandonment. A mission that started solo
+                // never grows the source; solo play is still not punished
+                // for a squad it never had.
+                if (hadSquad && !TeammateWithin(
                         player, players, SimConfig.StressIsolationRadius))
                 {
                     rate += SimConfig.StressIsolationPerSecond;
@@ -124,14 +154,6 @@ namespace ContainmentDetail.Core.Sim
                     pushed = true;
                 }
 
-                if (anomaly != null)
-                    foreach (var contact in anomaly.ContactsThisTick)
-                        if (contact.PlayerId == player.Id)
-                        {
-                            player.StressAccumulator += SimConfig.StressContactSpike;
-                            pushed = true;
-                        }
-
                 if (pushed)
                 {
                     player.StressAccumulator += rate * SimConfig.TickSeconds;
@@ -140,8 +162,7 @@ namespace ContainmentDetail.Core.Sim
                 {
                     float recover = SimConfig.StressRecoverPerSecond;
                     if (map.InExtractionZone(player.Position) ||
-                        (players.Count > 1 && TeammateWithin(
-                            player, players, SimConfig.StressRegroupRadius)))
+                        TeammateWithin(player, players, SimConfig.StressRegroupRadius))
                         recover *= SimConfig.StressSafeRecoverMultiplier;
                     player.StressAccumulator -= recover * SimConfig.TickSeconds;
                 }
@@ -152,12 +173,20 @@ namespace ContainmentDetail.Core.Sim
             }
         }
 
+        /// <summary>
+        /// Company means a CONSCIOUS teammate: a downed body suppresses
+        /// nothing and doubles nothing — an inert casualty is not a group
+        /// re-forming, and the slice's own downed semantics (the meter
+        /// freezes because "the operative has larger problems") say a body
+        /// is not participating in anyone's calm.
+        /// </summary>
         static bool TeammateWithin(
             PlayerState player, Dictionary<string, PlayerState> players, float radius)
         {
             foreach (var pair in players)
             {
                 if (pair.Key == player.Id) continue;
+                if (pair.Value.LifeState == PlayerLifeState.Downed) continue;
                 if (Movement.DistanceXZ(player.Position, pair.Value.Position) <= radius)
                     return true;
             }

@@ -107,8 +107,16 @@ namespace ContainmentDetail.Core.Sim
             _inputQueues[id] = new Queue<InputCommand>();
             _lastAcceptedSeq[id] = 0;
             _ackSeq[id] = 0;
+
+            // Sticky, never cleared: the isolation source needs to know a
+            // squad EXISTED, because the live count reads the last teammate
+            // leaving as relief (see StressSystem).
+            if (_players.Count > 1) _hadSquad = true;
+
             return player;
         }
+
+        bool _hadSquad;
 
         /// <summary>
         /// Renames without disturbing position or carry state.
@@ -460,10 +468,10 @@ namespace ContainmentDetail.Core.Sim
                 }
             }
 
-            // Stress ticks after contacts have applied, so a landed contact
-            // spikes on the tick it landed (GDD 9.4). Reads everything,
-            // slows nothing — the restraint is structural.
-            StressSystem.Step(_players, _anomaly, _circuits, _deployed, _map);
+            // Stress ticks after contacts have applied (the spikes
+            // themselves live inside ApplyContacts, where landing happens).
+            // Reads everything, slows nothing — the restraint is structural.
+            StressSystem.Step(_players, _anomaly, _circuits, _deployed, _map, _hadSquad);
 
             // Sensors observe the tick's final positions, after movement,
             // carried-object follow AND the anomaly have all settled — an
@@ -638,8 +646,10 @@ namespace ContainmentDetail.Core.Sim
             medic.TreatingTargetId = targetId;
             // A shaken medic's hands take longer (GDD 9.4 "reduced fine
             // motor steadiness") — banded at channel START, stepwise like
-            // every quantized law.
+            // every quantized law. The started length is remembered so the
+            // completion record states the kneel that actually happened.
             medic.TreatTicksRemaining = StressSystem.TreatChannelTicksFor(medic);
+            medic.TreatChannelLengthTicks = medic.TreatTicksRemaining;
             return new InteractResult(true, "treating");
         }
 
@@ -755,6 +765,10 @@ namespace ContainmentDetail.Core.Sim
                         if (pair.Value.Dragging == target.Id)
                             ReleaseDragged(pair.Value);
 
+                    // The record states the kneel that actually happened —
+                    // the medic's started channel length, not the constant.
+                    // A shaken medic's 4.5s recorded as 3.0s was fabricated
+                    // evidence, GDD 9.4's own red line (the review's HIGH).
                     Evidence.Append(
                         new ObservationDraft(
                             ObservationKind.TreatmentApplied,
@@ -766,7 +780,7 @@ namespace ContainmentDetail.Core.Sim
                             target.Id,
                             "treatment",
                             target.Position,
-                            SimConfig.TreatChannelTicks),
+                            medic.TreatChannelLengthTicks),
                         new ObservationProvenance(medicId, string.Empty),
                         _tick);
                 }

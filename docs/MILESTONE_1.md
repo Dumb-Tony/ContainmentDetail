@@ -64,7 +64,11 @@ agreeing across the wire is the criterion demonstrated end to end.
   ("reduced fine motor steadiness") — and the restraint is pinned by
   absence: stress never slows movement and never touches the evidence
   ledger. Breathing audio, delayed callouts and peripheral presentation
-  are stated sockets; there is no audio system to hang them on yet.
+  are stated sockets; there is no audio system to hang them on yet. Two
+  GDD clauses are open sockets too, named in the code: "anomalous effects"
+  as a source beyond direct exposure (no authored anomaly has one), and
+  "anomaly-specific countermeasures" as bespoke relief (today containment
+  ending the exposure source is the implicit version).
 - **The field debrief (GDD 6.1 Phase H, seeded ahead of Milestone 2)** —
   mission completion replaces the HUD with the report on both transports:
   GDD 6.4's dimensions (graded where graybox systems exist, `NOT ASSESSED`
@@ -130,12 +134,12 @@ What remains before calling the milestone closed is polish.
 
 ## Test totals
 
-207 EditMode + 97 PlayMode = **304 tests**, all headless, all green. Every
+213 EditMode + 97 PlayMode = **310 tests**, all headless, all green. Every
 substantive slice — the anomaly, the injury system, downed/rescue and the
-map, first-person + tablet, the co-op front door, and the
-debrief/join-harness/aim/drag batch — has been through a 20+-agent
-adversarial review (14, 13, 11, 6, 14 and 23 confirmed findings
-respectively, latent Core bugs among them); every confirmed finding is fixed
-and pinned by a test. Carry encumbrance (GDD 9.2) is closed: a crate carrier
+map, first-person + tablet, the co-op front door, the
+debrief/join-harness/aim/drag batch, and stress — has been through a
+20+-agent adversarial review (14, 13, 11, 6, 14, 23 and 15 confirmed
+findings respectively, latent Core bugs among them); every confirmed finding
+is fixed and pinned by a test. Carry encumbrance (GDD 9.2) is closed: a crate carrier
 moves at 75%, min-combined with the injury law through the same replicated
 speed byte.

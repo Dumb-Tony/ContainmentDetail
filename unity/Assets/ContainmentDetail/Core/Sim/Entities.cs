@@ -96,6 +96,14 @@ namespace ContainmentDetail.Core.Sim
         public int TreatTicksRemaining;
 
         /// <summary>
+        /// The channel's STARTED length, so the completion record can state
+        /// the kneel that actually happened — a shaken medic's 135-tick
+        /// channel recorded as the constant 90 was fabricated evidence, the
+        /// exact red line GDD 9.4 draws. Server-private.
+        /// </summary>
+        public int TreatChannelLengthTicks;
+
+        /// <summary>
         /// Shallow for the inventory and conditions: snapshots copy their
         /// contents separately. Callers that mutate a copied player's
         /// inventory would be mutating the live one, which is why nothing

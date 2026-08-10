@@ -29,14 +29,14 @@ namespace ContainmentDetail.Core.Tests
         public void SetUp() => _seq = 0;
 
         /// <summary>An empty flat map whose one circuit starts in the given state.</summary>
-        static MapDefinition Flat(bool powered) => new MapDefinition
+        static MapDefinition Flat(bool powered, bool anomalyNear = false) => new MapDefinition
         {
             Id = powered ? "lit-flat" : "dark-flat",
             Spawn = Vector3.Zero,
             ExtractionX = 9f,
             ExtractionZ = 9f,
             ExtractionRadius = 2f,
-            AnomalySpawn = new Vector3(-11f, 0f, 11f),
+            AnomalySpawn = anomalyNear ? new Vector3(3f, 0f, 0f) : new Vector3(-11f, 0f, 11f),
             CratePositions = Array.Empty<Vector3>(),
             StaticSolids = Array.Empty<Aabb>(),
             Doors = Array.Empty<MapDoor>(),
@@ -49,6 +49,22 @@ namespace ContainmentDetail.Core.Tests
         static void Run(WorldState world, int ticks)
         {
             for (int i = 0; i < ticks; i++) world.Step(Dt);
+        }
+
+        void WalkTo(WorldState world, string id, Vector3 target, int budget = 400)
+        {
+            for (int i = 0; i < budget; i++)
+            {
+                var pos = world.PlayerFor(id).Position;
+                float dx = target.X - pos.X;
+                float dz = target.Z - pos.Z;
+                if (dx * dx + dz * dz <= 0.09f) return;
+                float magnitude = MathF.Sqrt(dx * dx + dz * dz);
+                world.SetInput(id, new InputCommand(
+                    ++_seq, dx / magnitude, dz / magnitude, MathF.Atan2(dx, dz)));
+                world.Step(Dt);
+            }
+            Assert.Fail($"{id} never reached ({target.X}, {target.Z})");
         }
 
         // ------------------------------------------------------------------ //
@@ -71,14 +87,24 @@ namespace ContainmentDetail.Core.Tests
         [Test]
         public void PowerIsTheFirstRelief()
         {
-            var world = new WorldState(Flat(powered: true));
+            // The actual transition, not a site that was always lit: the
+            // meter climbs in the dark, the operative walks to the switch
+            // and throws it, and the climb turns into recovery — the
+            // review caught the first version never restoring anything.
+            var world = new WorldState(Flat(powered: false));
             var player = world.AddPlayer("p1", "op");
-            StressSystem.Seed(player, 30);
+
+            Run(world, 150);
+            Assert.That(player.StressPct, Is.GreaterThan(0), "setup: the dark must push first");
+
+            WalkTo(world, "p1", new Vector3(5f, 0f, 0.9f));
+            Assert.That(world.ToggleNearestCircuit("p1").Ok, Is.True,
+                "setup: the switch refused");
+            byte atRestore = player.StressPct;
 
             Run(world, 300);
-
-            Assert.That(player.StressPct, Is.LessThan(30),
-                "a lit site with nothing pushing must recover");
+            Assert.That(player.StressPct, Is.LessThan(atRestore),
+                "power restored: the darkness source dies and recovery runs");
         }
 
         [Test]
@@ -121,21 +147,158 @@ namespace ContainmentDetail.Core.Tests
         [Test]
         public void RegroupingDoublesTheRecovery()
         {
-            // Same lit site, both seeded: the pair standing together recovers
-            // strictly faster than the solo baseline over the same ticks.
+            // Exact, not directional: 200 ticks of base recovery from 60 is
+            // 60 - 200*(1.2/30) = 52; doubled by a shoulder within six
+            // metres it is 44. The review caught the direction-only assert
+            // passing at any multiplier above ~1.1.
             var solo = new WorldState(Flat(powered: true));
             var alone = solo.AddPlayer("p1", "op");
             StressSystem.Seed(alone, 60);
             Run(solo, 200);
+            Assert.That((int)alone.StressPct, Is.EqualTo(52).Within(1),
+                "base recovery is the authored 1.2/s");
 
             var duo = new WorldState(Flat(powered: true));
             var a = duo.AddPlayer("p1", "op");
             duo.AddPlayer("p2", "op");
             StressSystem.Seed(a, 60);
             Run(duo, 200);
+            Assert.That((int)a.StressPct, Is.EqualTo(44).Within(1),
+                "regrouped recovery is exactly double, not merely faster");
+        }
 
-            Assert.That(a.StressPct, Is.LessThan(alone.StressPct),
-                "shoulder to shoulder beats alone at the same clock");
+        [Test]
+        public void TheSafeRingDoublesRecovery()
+        {
+            // The extraction ring's clause of the same doubling — the review
+            // caught it with zero coverage: deleting it left every test
+            // green while the docs promised it.
+            var world = new WorldState(Flat(powered: true));
+            var player = world.AddPlayer("p1", "op");
+            player.Position = new Vector3(9f, 0f, 9f);
+            StressSystem.Seed(player, 60);
+
+            Run(world, 200);
+
+            Assert.That((int)player.StressPct, Is.EqualTo(44).Within(1),
+                "inside the ring, recovery runs at exactly double");
+        }
+
+        [Test]
+        public void AbandonmentIsNotRelief()
+        {
+            // Two operatives split past the isolation radius; the teammate
+            // extracts. The live count would read that as relief — the
+            // review caught the source shutting off at the moment of
+            // maximum abandonment. Sticky had-a-squad keeps it honest.
+            var world = new WorldState(Flat(powered: true));
+            var left = world.AddPlayer("p1", "left-behind");
+            var leaver = world.AddPlayer("p2", "leaver");
+            leaver.Position = new Vector3(9f, 0f, 9f);
+            Run(world, 60);
+            Assert.That(left.StressPct, Is.GreaterThan(0), "setup: split accrues");
+
+            Assert.That(world.Extract("p2").Ok, Is.True, "setup: extraction failed");
+            byte atAbandonment = left.StressPct;
+            Run(world, 200);
+
+            Assert.That(left.StressPct, Is.GreaterThan(atAbandonment),
+                "alone on the site after the squad left, the meter keeps climbing");
+        }
+
+        [Test]
+        public void ABodyIsNotCompany()
+        {
+            // A downed teammate suppresses nothing: within arm's reach of a
+            // casualty, the operative is ISOLATED — an inert body is not a
+            // group re-forming, and the meter should say so.
+            var world = new WorldState(Flat(powered: true));
+            var upright = world.AddPlayer("p1", "upright");
+            var casualty = world.AddPlayer("p2", "casualty");
+            casualty.LifeState = PlayerLifeState.Downed;
+            HealthSystem.Recompute(casualty);
+
+            Run(world, 300);
+
+            Assert.That(upright.StressPct, Is.GreaterThan(0),
+                "standing over a downed teammate is isolation, not regrouping");
+        }
+
+        [Test]
+        public void TheDowningContactStillSpikes()
+        {
+            // The spike lives where contacts land (ApplyContacts), so the
+            // contact that DOWNS a victim still registers — the review
+            // caught the old spike loop running after its own downed skip,
+            // silently losing exactly that contact. They go down scared.
+            var world = new WorldState(Flat(powered: true));
+            var player = world.AddPlayer("p1", "op");
+            world.LoadAnomaly(Hunter(cooldownTicks: 90));
+
+            byte before = 0;
+            for (int i = 0; i < 2000 && player.LifeState != PlayerLifeState.Downed; i++)
+            {
+                before = player.StressPct;
+                world.Step(Dt);
+            }
+
+            Assert.That(player.LifeState, Is.EqualTo(PlayerLifeState.Downed),
+                "setup: the hunter never downed them");
+            Assert.That(player.StressPct, Is.GreaterThanOrEqualTo(
+                Math.Min(100, before + 20)),
+                "the contact that downed them spiked the meter on its own tick");
+        }
+
+        [Test]
+        public void ExposureAloneRaisesTheMeter()
+        {
+            // A hunting anomaly parked three metres away — inside the
+            // body-tell range, outside contact reach, on a lit site, solo:
+            // the ONLY live source is exposure. The review caught the old
+            // hunter test passing with the exposure source deleted (its
+            // assert fired after the contact spike had already landed).
+            var world = new WorldState(Flat(powered: true, anomalyNear: true));
+            var player = world.AddPlayer("p1", "op");
+            world.LoadAnomaly(Hunter(speed: 0f));
+
+            Run(world, 300);
+
+            Assert.That(player.Conditions, Is.Empty,
+                "setup: no contact may land — exposure must stand alone");
+            Assert.That(player.StressPct, Is.GreaterThan(0),
+                "the thing being RIGHT THERE pushes, all by itself");
+        }
+
+        [Test]
+        public void ATreatmentRecordTellsTheTruthAboutAShakenKneel()
+        {
+            // The review's HIGH: the completion record hard-coded the
+            // 90-tick constant while a HIGH-band medic's channel runs 135 —
+            // a 4.5s kneel published to every tablet as 3.0s, the exact
+            // "never fabricate evidence" red line the slice claims to pin.
+            var world = new WorldState(Flat(powered: true));
+            var medic = world.AddPlayer("p1", "medic");
+            var target = world.AddPlayer("p2", "hurt");
+            world.GiveItem("p1", ItemCatalog.TraumaKit);
+            target.Conditions.Add(new ConditionState
+            {
+                Kind = ConditionKind.Exposure,
+                Severity = ConditionSeverity.Serious,
+                SourceId = "test",
+            });
+            StressSystem.Seed(medic, SimConfig.StressHighPct);
+
+            Assert.That(world.BeginTreat("p1", "p2").Ok, Is.True);
+            Run(world, SimConfig.ShakenTreatChannelTicks + 2);
+
+            var records = world.Evidence.SnapshotAll();
+            ContainmentDetail.Core.Evidence.ObservationRecord treatment = null;
+            foreach (var record in records)
+                if (record.Kind == ContainmentDetail.Core.Evidence.ObservationKind.TreatmentApplied)
+                    treatment = record;
+            Assert.That(treatment, Is.Not.Null, "setup: the kneel never completed");
+            Assert.That(treatment.DurationTicks, Is.EqualTo(SimConfig.ShakenTreatChannelTicks),
+                "the record states the kneel that actually happened — 135 ticks, not the constant");
         }
 
         [Test]
@@ -313,14 +476,15 @@ namespace ContainmentDetail.Core.Tests
         }
 
         /// <summary>A one-state hunter with the standard chill contact.</summary>
-        static AnomalyDefinition Hunter() => new AnomalyDefinition
+        static AnomalyDefinition Hunter(float speed = 2.0f, int cooldownTicks = 100000)
+            => new AnomalyDefinition
         {
             Id = "hunter",
             ContentRevision = "test",
             GradientBlockC = 40f,
             States = new List<AnomalyStateDef>
             {
-                new AnomalyStateDef { Id = "drawn", Kind = AnomalyStateKind.Hunting, SpeedMps = 2.0f },
+                new AnomalyStateDef { Id = "drawn", Kind = AnomalyStateKind.Hunting, SpeedMps = speed },
             },
             Triggers = new List<AnomalyTriggerDef>(),
             Capabilities = new List<AnomalyCapabilityDef>
@@ -330,7 +494,7 @@ namespace ContainmentDetail.Core.Tests
                     Id = "chill-contact",
                     AvailableInStateIds = new List<string> { "drawn" },
                     RangeMetres = 1.2f,
-                    CooldownTicks = 100000,
+                    CooldownTicks = cooldownTicks,
                     WindowTicks = 8,
                     Compounding = true,
                     Applies = new List<ConditionApplication>

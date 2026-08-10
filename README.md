@@ -12,7 +12,7 @@ deploy, place a sensor, observe synchronized data, and extract") is stamped
 verb by verb, including the client-join run over a real socket;
 [`docs/MILESTONE_1.md`](docs/MILESTONE_1.md) tracks what remains (polish).
 
-**304 tests passing headless** — 207 EditMode covering the rules with no engine
+**310 tests passing headless** — 213 EditMode covering the rules with no engine
 involved, 97 PlayMode covering the hosts that tick and replicate them and the
 content loaders that refuse bad files before they become anyone's mission.
 [`unity/README.md`](unity/README.md) explains how to run them and the batchmode
