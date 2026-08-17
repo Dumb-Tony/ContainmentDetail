@@ -141,7 +141,7 @@ What remains before calling the milestone closed is polish.
 
 ## Test totals
 
-213 EditMode + 97 PlayMode = **310 tests**, all headless, all green. Every
+222 EditMode + 104 PlayMode = **326 tests**, all headless, all green. Every
 substantive slice — the anomaly, the injury system, downed/rescue and the
 map, first-person + tablet, the co-op front door, the
 debrief/join-harness/aim/drag batch, and stress — has been through a
