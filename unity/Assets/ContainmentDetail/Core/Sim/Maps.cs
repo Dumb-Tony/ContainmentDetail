@@ -145,16 +145,53 @@ namespace ContainmentDetail.Core.Sim
             },
         };
 
-        static readonly MapDefinition[] Registry = { Arena, PlantRoom };
+        static readonly MapDefinition[] BuiltIns = { Arena, PlantRoom };
+        static readonly List<MapDefinition> Registered = new List<MapDefinition>(BuiltIns);
 
-        public static IReadOnlyList<MapDefinition> All => Registry;
+        public static IReadOnlyList<MapDefinition> All => Registered;
 
         /// <summary>The map for a session id, or null — an unknown id is refused, never guessed.</summary>
         public static MapDefinition ById(string id)
         {
-            for (int i = 0; i < Registry.Length; i++)
-                if (Registry[i].Id == id) return Registry[i];
+            for (int i = 0; i < Registered.Count; i++)
+                if (Registered[i].Id == id) return Registered[i];
             return null;
+        }
+
+        /// <summary>
+        /// Installs a content map (the ItemCatalog pattern, applied to
+        /// geometry). Built-ins are code and cannot be replaced by a file —
+        /// the arena is the test fixture and the plant room is the committed
+        /// scenes' session map, and a JSON quietly shadowing either would be
+        /// every determinism guarantee resting on a file nobody versions
+        /// against the binary. Re-registering a CONTENT id replaces it, so
+        /// authoring can reload.
+        /// </summary>
+        public static void Register(MapDefinition map)
+        {
+            if (map == null || string.IsNullOrEmpty(map.Id))
+                throw new System.ArgumentException("a map needs an id to register");
+
+            foreach (var builtIn in BuiltIns)
+                if (builtIn.Id == map.Id)
+                    throw new System.InvalidOperationException(
+                        $"map id '{map.Id}' is compiled-in and cannot be replaced by content");
+
+            for (int i = 0; i < Registered.Count; i++)
+                if (Registered[i].Id == map.Id)
+                {
+                    Registered[i] = map;
+                    return;
+                }
+
+            Registered.Add(map);
+        }
+
+        /// <summary>Drops every content map. Tests use this like ItemCatalog.ResetToBuiltIns.</summary>
+        public static void ResetToBuiltIns()
+        {
+            Registered.Clear();
+            Registered.AddRange(BuiltIns);
         }
     }
 }

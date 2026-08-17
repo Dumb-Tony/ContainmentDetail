@@ -68,6 +68,24 @@ The HUD's stress line (GDD 9.4) climbs in the unpowered dark, when the
 squad splits up, when you are hurt, and when the draught is close;
 restore power, regroup, treat and it recovers. At HIGH, a medic's kneel
 takes half again as long — that is stress's only mechanical tooth.
+
+**Maps are content.** `content/maps/*.json` load through a refusing
+parser and a validator that demands the compiled maps' own rules — the
+extraction disc fully inside the movement clamp, and flood-fill
+certificates: extraction reachable with every door closed, every switch
+reachable with doors open. A map that cannot be finished is refused
+before it becomes anyone's mission. The compiled registry keeps the
+arena (test fixture) and plant-room-b1 (the committed scenes' map);
+content cannot shadow their ids, and the plant room's JSON twin in
+`content/maps/reference/` exists so a parity test can prove the format
+carries a real site exactly. **Containment Detail → Create Cold Storage
+Scene** writes `Assets/Scenes/GrayboxColdStorage.unity` — map #2,
+**cold-storage-l2**: four 4.2m aisles one floodlight cannot seal (the
+plant room's single-tripod fence needs two here, or a flank), and a
+two-step power chain whose second switch sits inside the office the
+first switch unlocks. Single-player only for now: co-op clients resolve
+session maps against the compiled registry and do not load map content
+yet.
 Extracting hands you the overhead map table, and the mission completing
 replaces the HUD with the field debrief — the Phase H report, graded on
 GDD 6.4's dimensions with the operation's pivotal events on the mission

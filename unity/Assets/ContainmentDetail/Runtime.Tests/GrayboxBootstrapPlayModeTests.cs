@@ -28,6 +28,31 @@ namespace ContainmentDetail.Runtime.Tests
             var eye = GameObject.Find("FirstPersonCamera");
             if (eye != null) Object.DestroyImmediate(eye);
             ItemCatalog.ResetToBuiltIns();
+            ContainmentDetail.Core.Sim.Maps.ResetToBuiltIns();
+        }
+
+        [UnityTest]
+        public IEnumerator TheColdStorageSceneBootsOnMapTwo()
+        {
+            // The bootstrap loads map content in Awake and resolves its
+            // serialized map id against it — so a scene naming the JSON map
+            // boots the JSON map. Inactive-object pattern: the id must land
+            // before Awake fires.
+            _bootstrapObject = new GameObject("Graybox");
+            _bootstrapObject.SetActive(false);
+            var bootstrap = _bootstrapObject.AddComponent<GrayboxBootstrap>();
+            bootstrap.MapId = "cold-storage-l2";
+            _bootstrapObject.SetActive(true);
+            yield return null;
+            yield return null;
+
+            var host = _bootstrapObject.GetComponentInChildren<WorldHost>();
+            Assert.That(host.World.Map.Id, Is.EqualTo("cold-storage-l2"),
+                "the scene must run the content-loaded second site");
+
+            var player = host.World.PlayerFor(WorldHost.LocalPlayerId);
+            Assert.That(player.Position.X, Is.EqualTo(8.5f).Within(0.01f),
+                "the operative spawns on the cold-storage loading bay");
         }
 
         [UnityTest]

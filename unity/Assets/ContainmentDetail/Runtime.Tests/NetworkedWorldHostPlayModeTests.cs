@@ -449,9 +449,23 @@ namespace ContainmentDetail.Runtime.Tests
             Assert.That(_host.MissionComplete, Is.True, "mission completion never replicated");
             Assert.That(_host.ExtractedPlayers, Contains.Item(LocalPlayerId));
 
-            var view = _host.GetComponentsInChildren<Transform>()
+            // The view dies when the snapshot CARRYING the extraction
+            // applies — a wire interval after the RPC, not the same frame —
+            // so sampling a single frame races it. Wait for the death, then
+            // hold two more server ticks: a view "resurrected by prediction"
+            // is one that comes BACK after Retain removed it, and by two
+            // ticks the per-tick draw has had every chance to sin.
+            deadline = Time.realtimeSinceStartup + 5f;
+            while (Time.realtimeSinceStartup < deadline && FindLocalView() != null)
+                yield return null;
+            Assert.That(FindLocalView(), Is.Null, "the extracted player's view never died");
+
+            yield return WaitForServerTicks(2);
+            Assert.That(FindLocalView(), Is.Null,
+                "an extracted player's view was resurrected by prediction");
+
+            Transform FindLocalView() => _host.GetComponentsInChildren<Transform>()
                 .FirstOrDefault(t => t.name == LocalPlayerId);
-            Assert.That(view, Is.Null, "an extracted player's view was resurrected by prediction");
         }
 
         [UnityTest]

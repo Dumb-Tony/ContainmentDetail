@@ -19,9 +19,13 @@ namespace ContainmentDetail.EditorTools
     public static class GrayboxSceneAuthoring
     {
         const string ScenePath = "Assets/Scenes/Graybox.unity";
+        const string ColdStorageScenePath = "Assets/Scenes/GrayboxColdStorage.unity";
 
         [MenuItem("Containment Detail/Create Graybox Scene")]
         public static void CreateFromMenu() => Create();
+
+        [MenuItem("Containment Detail/Create Cold Storage Scene")]
+        public static void CreateColdStorageFromMenu() => CreateColdStorage();
 
         /// <summary>Batchmode entry: -executeMethod ContainmentDetail.EditorTools.GrayboxSceneAuthoring.Create</summary>
         public static void Create()
@@ -44,6 +48,31 @@ namespace ContainmentDetail.EditorTools
             EditorBuildSettings.scenes = scenes.ToArray();
 
             Debug.Log($"[graybox] scene written to {ScenePath}");
+        }
+
+        /// <summary>
+        /// The second incident site: the same bootstrap pointed at the
+        /// content-loaded cold-storage-l2. Batchmode entry:
+        /// -executeMethod ContainmentDetail.EditorTools.GrayboxSceneAuthoring.CreateColdStorage
+        /// </summary>
+        public static void CreateColdStorage()
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            var bootstrapObject = new GameObject("GrayboxColdStorage");
+            var bootstrap = bootstrapObject.AddComponent<Runtime.GrayboxBootstrap>();
+            bootstrap.MapId = "cold-storage-l2";
+
+            EditorSceneManager.SaveScene(scene, ColdStorageScenePath);
+
+            var scenes = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
+            if (!scenes.Exists(s => s.path == ColdStorageScenePath))
+            {
+                scenes.Add(new EditorBuildSettingsScene(ColdStorageScenePath, true));
+                EditorBuildSettings.scenes = scenes.ToArray();
+            }
+
+            Debug.Log($"[graybox] cold storage scene written to {ColdStorageScenePath}");
         }
 
         const string CoopScenePath = "Assets/Scenes/GrayboxCoop.unity";

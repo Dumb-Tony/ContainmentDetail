@@ -113,7 +113,14 @@ agreeing across the wire is the criterion demonstrated end to end.
   generator room powering both doors). Compiled map data injected at world
   construction; the default arena fixture is untouched; connectivity proven
   by flood-fill; every mission beat is a deterministic test; the playable
-  scene runs it.
+  scene runs it. Map #2 fired the recorded pipeline trigger: **maps are
+  content now** (`content/maps/*.json`, refusing parser + a validator that
+  flood-fills reachability before a map can become anyone's mission), the
+  plant room's JSON twin is parity-welded to the compiled original, and
+  **cold-storage-l2** — 4.2m aisles one floodlight cannot seal, a two-step
+  power chain behind a stuck office door — is the first content-only site,
+  playable via its own committed scene. Co-op stays on the plant room:
+  clients do not load map content yet, and saying so beats implying it.
 - ~~The field tablet UI~~ — done, graybox edition: Q raises an in-world
   overlay with the evidence log (raw facts with mission-clock timestamps and
   reliability tags, rendered by a tested pure formatter), a medical readout

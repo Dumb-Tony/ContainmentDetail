@@ -18,18 +18,41 @@ namespace ContainmentDetail.Runtime
     /// </summary>
     public sealed class GrayboxBootstrap : MonoBehaviour
     {
+        /// <summary>
+        /// Which incident site this scene runs. Content maps are loaded
+        /// before this resolves, so a scene can name a JSON map; an
+        /// unavailable id falls back to the plant room with a loud note
+        /// rather than an empty world.
+        /// </summary>
+        [SerializeField] string mapId = "plant-room-b1";
+
+        public string MapId
+        {
+            get => mapId;
+            set => mapId = value;
+        }
+
         WorldHost _host;
         FirstPersonInputSource _input;
         TabletOverlay _tablet;
         Camera _overheadCamera;
         Camera _firstPersonCamera;
         string _contentNote;
+        string _mapNote;
         bool _extractedHandoff;
 
         void Awake()
         {
-            // The playable scene runs the incident site, not the fixture.
-            GrayboxEnvironment.BuildShell(Maps.PlantRoom);
+            // Maps are content now: register every JSON map BEFORE the map
+            // id resolves and the world seeds. A refused file is a note,
+            // never a broken boot.
+            LoadMapContent();
+
+            var map = Maps.ById(mapId) ?? Maps.PlantRoom;
+            if (map.Id != mapId)
+                _mapNote = $"map '{mapId}' unavailable — running {map.Id}";
+
+            GrayboxEnvironment.BuildShell(map);
 
             // The host lives on an inactive child just long enough to be
             // told which map to seed — Awake fires on activation, and the
@@ -38,7 +61,7 @@ namespace ContainmentDetail.Runtime
             hostObject.transform.SetParent(transform, false);
             hostObject.SetActive(false);
             _host = hostObject.AddComponent<WorldHost>();
-            _host.MapId = Maps.PlantRoom.Id;
+            _host.MapId = map.Id;
             _input = hostObject.AddComponent<FirstPersonInputSource>();
             _tablet = hostObject.AddComponent<TabletOverlay>();
             _tablet.Bind(_host);
@@ -97,6 +120,33 @@ namespace ContainmentDetail.Runtime
             {
                 var renderer = view.GetComponent<MeshRenderer>();
                 if (renderer != null) renderer.enabled = !_firstPersonCamera.enabled;
+            }
+        }
+
+        /// <summary>
+        /// Registers every top-level content map. Runs in Awake — the map id
+        /// must resolve before the world seeds, unlike the equipment and
+        /// anomaly content, which load after. Same editor-only pathing as
+        /// Start's content pass; reference/ twins are deliberately skipped
+        /// (built-in ids refuse registration by design).
+        /// </summary>
+        void LoadMapContent()
+        {
+            string mapsRoot = Path.GetFullPath(
+                Path.Combine(Application.dataPath, "..", "..", "content", "maps"));
+            if (!Directory.Exists(mapsRoot)) return;
+
+            foreach (var file in Directory.GetFiles(mapsRoot, "*.json"))
+            {
+                try
+                {
+                    Content.MapContent.Apply(File.ReadAllText(file));
+                }
+                catch (System.Exception exception)
+                {
+                    _mapNote = $"map refused: {Path.GetFileName(file)}: {exception.Message}";
+                    Debug.LogWarning($"[graybox] {_mapNote}");
+                }
             }
         }
 
@@ -212,7 +262,9 @@ namespace ContainmentDetail.Runtime
                 ? "THERMAL: contact — the mass is on somebody's imager"
                 : "THERMAL: no coverage");
             builder.AppendLine($"Observations: {world.Evidence.SnapshotAll().Count}");
+            builder.AppendLine($"Site: {world.Map.Id}");
             builder.AppendLine(_contentNote ?? string.Empty);
+            if (_mapNote != null) builder.AppendLine(_mapNote);
 
             GUI.Label(new Rect(12f, 10f, 560f, 460f), builder.ToString());
 
